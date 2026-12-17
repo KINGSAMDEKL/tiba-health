@@ -162,7 +162,7 @@ Note: Swahili naming was deliberately introduced in the data layer for some func
 | Any Swahili/English copy | `app/**/page.tsx`, `components/**`, `lib/constants.ts` | Search the phrase |
 | Queue refresh interval | `components/AutoRefresh.tsx` prop `intervalMs = 15000` | Passed default; change value |
 | DB file location | `.env` → `DATABASE_PATH` (default `data/tiba.db`) | Or `:memory:` for tests |
-| Switch to PostgreSQL | `.env` → `DATABASE_URL=postgres://…` | Optional `DATABASE_READ_URL` for replica, `DB_POOL_MAX` (5) |
+| Switch to PostgreSQL | `.env` → `DATABASE_URL=postgres://…` | Optional `DATABASE_READ_URL` for replica, `DB_POOL_MAX` (default 5; 1 on Vercel) |
 | Notification channel / keys | `.env` → `NOTIFY_CHANNEL` (`whatsapp`\|`sms`), `WHATSAPP_*`, `SMS_*` | Without keys messages stay `queued` |
 | Session lifetime | `lib/auth.ts` → `SESSION_TTL_SECONDS` (12 h) | Cookie `maxAge` uses same |
 | Cookie name | `lib/auth.ts` → `SESSION_COOKIE` (`tiba_session`) | — |
@@ -274,9 +274,9 @@ Indexes: (queue_date, status), (doctor_id, queue_date), (department_id),
          (notifications.appointment_id), (notifications.created_at), (doctor_schedules.doctor_id)
 ```
 
-Connection (`server/db/connection.ts`): lazy promise cached on `globalThis.__tibaDb` (survives dev hot reload). `DATABASE_URL` → `PostgresDriver` pool (`DB_POOL_MAX` default 5); otherwise `SqliteDriver` at `DATABASE_PATH` with `WAL`, `foreign_keys=ON`, `busy_timeout=5000`. `DATABASE_READ_URL` adds a read pool used by `queryAllRead`/`queryOneRead` (lists, stats, dashboard, queue, CSV) — falls back to primary. Boot order: schema → seed → migrate. `transaction()` = `BEGIN IMMEDIATE`/`COMMIT`/`ROLLBACK` (SQLite, with promise-chain lock) or checked-out client (Postgres). `GET /api/health` reports the dialect.
+Connection (`server/db/connection.ts`): lazy promise cached on `globalThis.__tibaDb` (survives dev hot reload). `DATABASE_URL` → `PostgresDriver` pool (`DB_POOL_MAX` default 5, or 1 when `VERCEL` is set); otherwise `SqliteDriver` at `DATABASE_PATH` with `WAL`, `foreign_keys=ON`, `busy_timeout=5000`. `DATABASE_READ_URL` adds a read pool used by `queryAllRead`/`queryOneRead` (lists, stats, dashboard, queue, CSV) — falls back to primary. Boot order: schema → seed → migrate. `transaction()` = `BEGIN IMMEDIATE`/`COMMIT`/`ROLLBACK` (SQLite, with promise-chain lock) or checked-out client (Postgres). `GET /api/health` reports the dialect.
 
-**Postgres translation rules:** `?` → `$n` (quote-aware `toPositional`); plain `INSERT` gets `RETURNING id`; PG error `23505` → `"UNIQUE constraint failed: <mapped table.column>"`, `23503` FK, `23514` CHECK; no `COLLATE NOCASE` (use `LOWER()`); timestamps stay `TEXT` UTC via `utcNow()`; `GROUP BY` lists every selected non-aggregate.
+**Postgres translation rules:** `?` → `$n` (quote-aware `toPositional`); plain `INSERT` gets `RETURNING id` (except `schema_meta`, which has no `id` column); PG error `23505` → `"UNIQUE constraint failed: <mapped table.column>"`, `23503` FK, `23514` CHECK; no `COLLATE NOCASE` (use `LOWER()`); timestamps stay `TEXT` UTC via `utcNow()`; `GROUP BY` lists every selected non-aggregate; `COUNT`/`SUM` results are wrapped in `Number()` because pg returns bigint as a string.
 
 **How guarantees are enforced:**
 
@@ -352,7 +352,7 @@ Connection (`server/db/connection.ts`): lazy promise cached on `globalThis.__tib
 ### Database / backend
 20. **Why SQLite?** Single-node clinic app, relational data, zero ops, built into Node. Limits: single writer, no horizontal scale, ephemeral on serverless — which is why there is a Postgres adapter.
 21. **How does the Postgres adapter work?** `DbDriver` interface; `PostgresDriver` wraps `pg.Pool`, rewrites `?`→`$n`, appends `RETURNING id` to inserts, normalises PG error codes to the SQLite-style messages repositories already handle, and uses a checked-out client for transactions. Repositories never change. Selected by `DATABASE_URL`.
-22. **What about serverless (Vercel)?** Ephemeral filesystem means SQLite won't persist → set `DATABASE_URL` to a serverless Postgres (Neon/Supabase). Pool size via `DB_POOL_MAX` (default 5; serverless providers often want small pools / pooled connection strings).
+22. **What about serverless (Vercel)?** Ephemeral filesystem means SQLite won't persist → set `DATABASE_URL` to a serverless Postgres (Neon/Supabase) using the pooled connection string. `DB_POOL_MAX` defaults to 1 on Vercel; `AUTH_SECRET` (≥32 chars) and `ADMIN_PASSWORD` are required, demo staff accounts are seeded only if their passwords are set, and `SHOW_DEMO_CREDENTIALS=true` shows login hints. First request creates schema/seed/migrations automatically.
 23. **How do read replicas work?** `DATABASE_READ_URL` creates a second pool; `queryAllRead`/`queryOneRead` serve lists, stats, dashboard, queue and CSV; writes and read-after-write paths (booking, availability, status updates, tracking by reference) stay on the primary to avoid replication lag; no replica → same pool as primary.
 24. **Two patients book the same slot simultaneously?** Transaction serialises writers (SQLite `BEGIN IMMEDIATE`; Postgres row lock via checked-out client); unique constraint is the ultimate guard; loser gets `SlotTakenError`.
 25. **How is queue number safe?** Same transaction computes `MAX+1`; scoped per `queue_date` (known limitation: per-day not per-doctor).
@@ -394,7 +394,7 @@ Use **Situation → Action → Result → Lesson**, 60–90 s. Never be defensiv
 ## 11. Known limitations (say these honestly)
 
 - No automated test suite (only `tsc`, ESLint, `next build`, manual smoke checks).
-- Postgres driver has not been exercised against a live Postgres server in this environment (verified via typecheck, build, code review; `poolFactory` hook exists for `pg-mem` tests).
+- Postgres path is tested against an in-memory Postgres (`pg-mem`: schema, seed, migrations, repositories, outbox) but has not been run against a live Postgres server in this environment — verify `/api/health` (`dialect: "postgres"`) and a booking after the first deploy.
 - No numbered DB migrations; schema is idempotent DDL in both dialects + `migrate.ts` markers, dev changes may need `db:reset`.
 - Cancelled appointments keep the slot occupied (unique constraint).
 - Queue number is per day across the clinic, not per doctor.

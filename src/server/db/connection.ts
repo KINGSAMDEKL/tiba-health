@@ -22,8 +22,11 @@ type DbState = { primary: DbDriver; read: DbDriver; dialect: Dialect };
 const globalForDb = globalThis as unknown as { __tibaDb?: Promise<DbState> };
 
 function poolSize(): number {
-  const parsed = Number(process.env.DB_POOL_MAX ?? 5);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : 5;
+  // Serverless functions scale out with small per-instance pools; default to
+  // one connection on Vercel unless DB_POOL_MAX says otherwise.
+  const fallback = process.env.VERCEL ? 1 : 5;
+  const parsed = Number(process.env.DB_POOL_MAX ?? fallback);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
 function createPrimary(): DbDriver {

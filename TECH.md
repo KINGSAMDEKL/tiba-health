@@ -17,7 +17,7 @@ This document explains how the system is built and why. It is written to be read
 | Realtime-ish UI | `router.refresh()` on a 15 s interval | WebSockets / SSE | Stateless, works everywhere, good enough for a queue board; zero infrastructure |
 | Deploy | `output: "standalone"` + multi-stage Dockerfile for SQLite, or Vercel/serverless with Postgres | Vercel only | Same code supports a persistent SQLite volume on Render/Railway/Fly/VPS **and** serverless Postgres |
 
-Runtime dependencies: `next`, `react`, `react-dom`, and `pg` (Postgres driver; imported lazily — never needed on SQLite).
+Runtime dependencies: `next`, `react`, `react-dom`, and `pg` (Postgres driver; only exercised when `DATABASE_URL` is configured).
 
 > **Build note:** `pg` is on Next's server-external list, which makes Turbopack create a junction into `.next/node_modules`. That fails on filesystems without reparse-point support, so `next.config.ts` sets `transpilePackages: ["pg"]` — this also lets Turbopack bundle `pg` for standalone output.
 
@@ -282,8 +282,8 @@ mapped, same TEXT UTC timestamps so application code needs no second code path).
 ## 10. Performance and UX
 
 - Repositories are async over a single driver interface. On SQLite queries are in-process; on Postgres
-  they go through a pooled connection (`DB_POOL_MAX`, default 5) — and `pg` is imported lazily so
-  SQLite deployments never load it.
+  they go through a pooled connection (`DB_POOL_MAX`, default 5 — and default 1 on Vercel, since
+  serverless functions scale out and should not exhaust the database's connection limit).
 - **Read replicas**: `queryAllRead`/`queryOneRead` route reporting reads (appointment lists, stats,
   department breakdown, dashboard, queue board, CSV export) to the `DATABASE_READ_URL` pool when set,
   falling back to the primary. Fresh-write paths (booking, availability, status changes, notifications,
@@ -318,9 +318,15 @@ mapped, same TEXT UTC timestamps so application code needs no second code path).
   - Pagination: 15 seeded appointments → "Ukurasa 2 kati ya 2 · jumla ya miadi 15".
   - Schedules: seeded variations confirmed (doctor 2 off Monday, 5 off Saturday, 7 off Wednesday,
     10 mornings only = 36 slots); a day off returns the empty-slot message in the wizard.
-- **Postgres path** is verified by types, lint and production build, and by code review against the
-  `pg` API; no live Postgres server has been run in this environment. `PostgresDriverOptions.poolFactory`
-  exists as a test hook (e.g. `pg-mem`) for automated coverage.
+- **Postgres path** is verified by types, lint, production build and an in-memory Postgres
+  (`pg-mem`) runtime smoke test covering: schema DDL, seed, migrations (including the
+  `schema_meta` marker insert), repository queries (department counts, pagination, stats,
+  department breakdown, booking with `RETURNING id`, duplicate-slot `SlotTakenError`, queue
+  promotion, schedule replacement with `normalizeSlots`, notification outbox insert/update/join).
+  No live Postgres server was run in this local environment; `pg-mem` lacks `AT TIME ZONE` and
+  maps unique-constraint errors without a constraint name, so the DDL default expression was
+  substituted in the test only. The first Vercel/Neon deploy should still be checked via
+  `/api/health` (`dialect: "postgres"`) and one booking.
 
 ## 12. Known limitations and scaling path
 

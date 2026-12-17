@@ -21,6 +21,15 @@ const UNIQUE_MESSAGES: Record<string, string> = {
   doctor_schedules_doctor_weekday_unique: "doctor_schedules.doctor_id, doctor_schedules.weekday",
 };
 
+// Tables without an auto-increment `id` column: appending RETURNING id would
+// be invalid SQL on Postgres.
+const TABLES_WITHOUT_ID = new Set(["schema_meta"]);
+
+function insertTable(sql: string): string | null {
+  const match = /^\s*insert\s+into\s+"?(\w+)"?/i.exec(sql);
+  return match?.[1]?.toLowerCase() ?? null;
+}
+
 function normalizePgError(error: unknown): Error {
   const pgError = error as { code?: string; constraint?: string; message?: string };
   if (pgError && typeof pgError.code === "string") {
@@ -85,7 +94,9 @@ class PostgresExecutor implements DbDriver {
 
   async run(sql: string, params: SqlParam[] = []): Promise<RunResult> {
     const isInsert = /^\s*insert\s/i.test(sql);
-    const needsReturning = isInsert && !/\breturning\b/i.test(sql);
+    const table = isInsert ? insertTable(sql) : null;
+    const needsReturning =
+      isInsert && !/\breturning\b/i.test(sql) && !(table && TABLES_WITHOUT_ID.has(table));
     const text = toPositional(needsReturning ? `${sql} RETURNING id` : sql);
     try {
       const result = await this.target.query(text, params);

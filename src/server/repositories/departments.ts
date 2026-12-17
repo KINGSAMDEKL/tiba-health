@@ -19,11 +19,17 @@ export async function listIdaras(includeImezimwa = false): Promise<Idara[]> {
 
 export async function listIdarasWithCounts(includeImezimwa = false): Promise<IdaraWithCount[]> {
   const where = includeImezimwa ? "" : "WHERE d.is_active = 1";
-  return queryAllRead<IdaraWithCount>(
-    `SELECT d.*, (SELECT COUNT(*) FROM doctors doc WHERE doc.department_id = d.id AND doc.is_active = 1) AS doctor_count
-     FROM departments d ${where}
+  const rows = await queryAllRead<IdaraWithCount>(
+    `SELECT d.id, d.name, d.slug, d.description, d.is_active, d.created_at,
+            COUNT(doc.id) AS doctor_count
+     FROM departments d
+     LEFT JOIN doctors doc ON doc.department_id = d.id AND doc.is_active = 1
+     ${where}
+     GROUP BY d.id, d.name, d.slug, d.description, d.is_active, d.created_at
      ORDER BY LOWER(d.name)`,
   );
+  // Postgres returns COUNT(*) as a string (bigint); normalise so callers get numbers.
+  return rows.map((row) => ({ ...row, doctor_count: Number(row.doctor_count) }));
 }
 
 export async function getIdara(id: number): Promise<Idara | undefined> {

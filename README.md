@@ -244,18 +244,50 @@ npm run build
 DATABASE_PATH=/var/lib/tiba/tiba.db npm start
 ```
 
-### Vercel / serverless (Postgres)
+### Free hosting: Vercel + Neon Postgres (step by step)
 
-Vercel's filesystem is ephemeral, so SQLite will not persist there. Create a Postgres database (Neon, Supabase, RDS, …) and set:
+Vercel's free Hobby plan gives the app a public HTTPS URL; its filesystem is ephemeral, so SQLite
+will not persist there. Pair it with a free serverless Postgres database from
+[Neon](https://neon.tech) (Supabase also works):
+
+1. **Create the database** — sign up at neon.tech → **New Project** → copy the **pooled**
+   connection string (its hostname contains `-pooler`), e.g.
+   `postgresql://user:pass@ep-xxx-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=require`.
+2. **Generate a session secret** — `openssl rand -hex 32` (Windows:
+   `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`).
+3. **Import the repo** — vercel.com → **Add New → Project** → `KINGSAMDEKL/tiba-health`
+   (framework auto-detected as Next.js; keep default build settings).
+4. **Add Environment Variables** (Production + Preview):
+
+   | Variable | Value |
+   | --- | --- |
+   | `DATABASE_URL` | Neon pooled connection string |
+   | `AUTH_SECRET` | the 32+ character secret (required in production) |
+   | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | manager login (password required in production) |
+   | `RECEPTION_EMAIL` / `RECEPTION_PASSWORD` | optional demo reception account |
+   | `DOCTOR_EMAIL` / `DOCTOR_PASSWORD` | optional demo doctor account |
+   | `SHOW_DEMO_CREDENTIALS` | `true` to show demo login hints on `/admin/login` |
+
+   Do **not** set `DATABASE_PATH` or `DATABASE_READ_URL`; `DB_POOL_MAX` defaults to `1` on Vercel.
+5. **Deploy** and open `https://<project>.vercel.app` once: the first request creates the Postgres
+   schema, seeds demo data and runs migrations automatically — no manual SQL.
+6. **Verify & share** — `/api/health` should return
+   `{"status":"ok","database":"ok","dialect":"postgres"}`; share the URL.
+
+Notes: Neon's free tier scales to zero when idle (the first request after inactivity takes about a
+second longer); without `WHATSAPP_*`/`SMS_*` keys notifications stay `queued` in demo mode.
+Netlify/Render free tiers work the same way with the same environment variables.
+
+For the underlying configuration:
 
 ```bash
 DATABASE_URL=postgres://user:password@host:5432/tiba?sslmode=require
 # optional: route list/dashboard/CSV reads to a replica
 DATABASE_READ_URL=postgres://user:password@replica-host:5432/tiba?sslmode=require
-DB_POOL_MAX=5
+DB_POOL_MAX=5   # default 5; automatically 1 when running on Vercel
 ```
 
-On first request the app creates the Postgres schema (`SERIAL`, UTC text timestamps, named constraints), seeds demo data and runs migrations — no manual SQL needed. The same queries run on SQLite locally and Postgres in production.
+The same queries run on SQLite locally and Postgres in production.
 
 ---
 
@@ -270,6 +302,16 @@ On first request the app creates the Postgres schema (`SERIAL`, UTC text timesta
 - Pagination + CSV smoke-tested: 15 seeded appointments page as 2 pages of 10; `/api/admin/appointments/export` returns a 12-column CSV, 401 without a session, and only the doctor's own rows for a doctor login.
 - RBAC smoke-tested: manager reaches doctors/departments/notifications; reception is redirected from staff CRUD but reaches notifications; doctor is redirected from notifications/staff CRUD and sees only their own rows in dashboard, queue, appointments and CSV.
 - `GET /api/health` returns `{ "status": "ok", "database": "ok", "dialect": "sqlite" }`.
+- Postgres path runtime-tested in an in-memory Postgres (`pg-mem`): schema DDL, seed (5 departments,
+  10 doctors, 57 schedule rows, 15 appointments, 3 staff accounts), migrations incl. the
+  `schema_meta` marker, paginated list, stats/breakdown counts as numbers, booking + duplicate-slot
+  `SlotTakenError`, queue promotion, schedule replacement/dedupe, notification outbox
+  insert → sent → join. (First real Neon deploy should still be checked via `/api/health`.)
+- Security smoke-tested in production mode: CSP/HSTS/X-Frame-Options/nosniff/Referrer-Policy/
+  Permissions-Policy/COOP headers present, `X-Powered-By` absent, `/admin` → 307 when logged out,
+  admin pages `Cache-Control: no-store`, demo login hints hidden in production, CSV export
+  401 without a session / 400 on malformed `date`, public ticket masks the phone and the landing
+  preview abbreviates patient names.
 
 ---
 

@@ -32,7 +32,11 @@ export async function migrateDatabase(db: DbDriver): Promise<void> {
   if (!backfilled) {
     await db.transaction(async (tx) => {
       const doctors = await tx.all<{ id: number }>(
-        "SELECT d.id FROM doctors d WHERE NOT EXISTS (SELECT 1 FROM doctor_schedules s WHERE s.doctor_id = d.id) ORDER BY d.id",
+        `SELECT d.id
+         FROM doctors d
+         LEFT JOIN doctor_schedules s ON s.doctor_id = d.id
+         WHERE s.id IS NULL
+         ORDER BY d.id`,
       );
       for (const doctor of doctors) {
         await insertDefaultSchedule(tx, doctor.id);
