@@ -229,6 +229,7 @@ layer to hosted Postgres — the schema and queries are standard SQL.
 | [PRODUCT.md](PRODUCT.md) | Problem, users, journeys, feature specs, business rules, roadmap |
 | [TECH.md](TECH.md) | Stack decisions, architecture, data model, security, concurrency, deploy |
 | [STRUCTURE.md](STRUCTURE.md) | Annotated folder tree, layer rules, walkthrough of adding a feature |
+| [CHEATSHEET.md](CHEATSHEET.md) | One-page interview sheet: run/demo, flows, files to change live, Q&A, roadmap |
 
 ---
 
