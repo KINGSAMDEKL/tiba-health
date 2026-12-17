@@ -30,13 +30,17 @@ type RawSession = {
 
 function secret(): string {
   const value = process.env.AUTH_SECRET;
-  if (!value) {
-    if (process.env.NODE_ENV === "production") {
-      console.warn("[tiba] AUTH_SECRET is not set — using an insecure fallback. Set it in production.");
+  if (process.env.NODE_ENV === "production") {
+    // Fail closed: a missing or weak secret in production would let anyone
+    // forge admin session cookies.
+    if (!value || value.length < 32) {
+      throw new Error(
+        "[tiba] AUTH_SECRET must be set to a random string of at least 32 characters in production.",
+      );
     }
-    return "tiba-dev-secret";
+    return value;
   }
-  return value;
+  return value || "tiba-dev-secret";
 }
 
 function sign(payload: string): string {
@@ -63,7 +67,9 @@ export function createSessionToken(user: {
 }
 
 export function verifySessionToken(token: string): Session | null {
-  const [payload, signature] = token.split(".");
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [payload, signature] = parts;
   if (!payload || !signature) return null;
 
   const expected = sign(payload);
@@ -140,5 +146,13 @@ export async function setSessionCookie(token: string): Promise<void> {
 
 export async function clearSessionCookie(): Promise<void> {
   const store = await cookies();
-  store.delete(SESSION_COOKIE);
+  // Overwrite with an expired cookie using the same attributes so browsers
+  // reliably drop it (a bare delete() may miss path/flag matching).
+  store.set(SESSION_COOKIE, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 0,
+  });
 }

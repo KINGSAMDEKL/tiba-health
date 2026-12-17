@@ -71,6 +71,7 @@ tiba/
    │  ├─ constants.ts         # Statuses, ALLOWED_TRANSITIONS, SLOT_TIMES, WEEKDAYS, labels
    │  ├─ dates.ts             # clinicToday(), bookableDates(), weekdayOf(), isSlotInPast(), utcNow()
    │  ├─ roles.ts             # Role type, ROLE_META, PERMISSIONS, ROLE_PERMISSIONS, hasPermission
+   │  ├─ rate-limit.ts        # In-memory fixed-window limiter + clientIp() for login/booking
    │  ├─ validation.ts        # validatePatient / validateDoctor / validateIdara
    │  ├─ password.ts          # scrypt hash + verify
    │  ├─ auth.ts              # Session sign/verify, cookie helpers, requireAdmin(),

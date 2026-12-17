@@ -13,6 +13,31 @@ export default async function AdminLoginPage() {
   const session = await getSession();
   if (session) redirect("/admin");
 
+  // Demo login hints are shown in development by default. In production they
+  // stay hidden unless SHOW_DEMO_CREDENTIALS=true is set explicitly (e.g. for
+  // a public showcase deployment). Values mirror the seed env variables.
+  const isProd = process.env.NODE_ENV === "production";
+  const showDemoCredentials = !isProd || process.env.SHOW_DEMO_CREDENTIALS === "true";
+  const demoAccounts = [
+    {
+      role: "Meneja",
+      email: process.env.ADMIN_EMAIL || "admin@tiba.health",
+      password: process.env.ADMIN_PASSWORD || (isProd ? null : "Tiba@2026"),
+    },
+    {
+      role: "Mapokezi",
+      email: process.env.RECEPTION_EMAIL || "mapokezi@tiba.health",
+      password: process.env.RECEPTION_PASSWORD || (isProd ? null : "Mapokezi@2026"),
+    },
+    {
+      role: "Daktari",
+      email: process.env.DOCTOR_EMAIL || "daktari@tiba.health",
+      password: process.env.DOCTOR_PASSWORD || (isProd ? null : "Daktari@2026"),
+    },
+  ].filter((account): account is { role: string; email: string; password: string } =>
+    Boolean(account.password),
+  );
+
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
       <div className="w-full max-w-md">
@@ -37,21 +62,25 @@ export default async function AdminLoginPage() {
             <LoginForm />
           </div>
 
-          <div className="mt-6 rounded-xl border border-emerald-100 bg-emerald-50/70 px-4 py-3 text-xs leading-relaxed text-emerald-900">
-            <p className="font-semibold">Taarifa za kuingia (demo) — majukumu matatu</p>
-            <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
-              <dt className="font-semibold">Meneja</dt>
-              <dd className="font-mono">admin@tiba.health · Tiba@2026</dd>
-              <dt className="font-semibold">Mapokezi</dt>
-              <dd className="font-mono">mapokezi@tiba.health · Mapokezi@2026</dd>
-              <dt className="font-semibold">Daktari</dt>
-              <dd className="font-mono">daktari@tiba.health · Daktari@2026</dd>
-            </dl>
-            <p className="mt-2 text-emerald-800/80">
-              Meneja: kila kitu. Mapokezi: miadi, foleni na ujumbe. Daktari: miadi na foleni
-              zake tu.
-            </p>
-          </div>
+          {showDemoCredentials && demoAccounts.length > 0 && (
+            <div className="mt-6 rounded-xl border border-emerald-100 bg-emerald-50/70 px-4 py-3 text-xs leading-relaxed text-emerald-900">
+              <p className="font-semibold">Taarifa za kuingia (demo) — majukumu matatu</p>
+              <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
+                {demoAccounts.map((account) => (
+                  <div key={account.role} className="contents">
+                    <dt className="font-semibold">{account.role}</dt>
+                    <dd className="font-mono">
+                      {account.email} · {account.password}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="mt-2 text-emerald-800/80">
+                Meneja: kila kitu. Mapokezi: miadi, foleni na ujumbe. Daktari: miadi na foleni
+                zake tu.
+              </p>
+            </div>
+          )}
         </div>
 
         <p className="mt-6 text-center text-xs text-slate-500">

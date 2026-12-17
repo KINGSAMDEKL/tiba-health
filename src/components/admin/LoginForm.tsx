@@ -22,7 +22,6 @@ export function LoginForm() {
           type="email"
           required
           autoComplete="email"
-          defaultValue="admin@tiba.health"
           placeholder="you@tiba.health"
           className={input}
         />

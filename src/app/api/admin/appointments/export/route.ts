@@ -2,6 +2,7 @@ import { getSession, scopeDoctorId } from "@/lib/auth";
 import { STATUS_META, isAppointmentStatus } from "@/lib/constants";
 import { toCsv } from "@/lib/csv";
 import { clinicToday } from "@/lib/dates";
+import { hasPermission } from "@/lib/roles";
 import { listAppointments } from "@/server/repositories/appointments";
 
 export const dynamic = "force-dynamic";
@@ -31,6 +32,12 @@ export async function GET(request: Request) {
       headers: { "Content-Type": "text/plain; charset=utf-8" },
     });
   }
+  if (!hasPermission(session.role, "appointments:manage")) {
+    return new Response("Hakuna ruhusa.", {
+      status: 403,
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
+  }
 
   const { searchParams } = new URL(request.url);
   const dateParam = searchParams.get("date");
@@ -39,6 +46,12 @@ export async function GET(request: Request) {
 
   // No `date` param at all means "today"; an empty one means "all dates".
   const date = dateParam === null ? clinicToday() : dateParam;
+  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return new Response("Tarehe si sahihi.", {
+      status: 400,
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
+  }
   const status = statusParam && isAppointmentStatus(statusParam) ? statusParam : undefined;
 
   const rows = await listAppointments({
@@ -74,6 +87,7 @@ export async function GET(request: Request) {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="tiba-miadi-${date || "zote"}.csv"`,
       "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
     },
   });
 }

@@ -174,12 +174,36 @@ mapped, same TEXT UTC timestamps so application code needs no second code path).
 ## 5. Security
 
 - **Passwords**: scrypt with a per-user random salt (16 bytes), 64-byte derived key, stored as
-  `salt:hash`; verification uses `timingSafeEqual`. The login action always runs a comparison path
-  so timing does not reveal whether an email exists.
+  `salt:hash`; verification uses `timingSafeEqual`. The login action always runs the scrypt
+  comparison — with `DUMMY_PASSWORD_HASH` when the email is unknown — so response timing does not
+  reveal whether an account exists, and the error message is identical.
 - **Sessions**: `payload.sig` cookie. Payload is base64url JSON `{sub, email, name, role, doctorId, exp}`;
   signature is HMAC-SHA256 over the payload with `AUTH_SECRET`; verification recomputes and
-  compares with `timingSafeEqual`, then checks `exp` (12 h). Legacy tokens with role `admin` are
-  mapped to `manager`. Cookie is `HttpOnly`, `SameSite=Lax`, `Secure` in production.
+  compares with `timingSafeEqual`, rejects tokens without exactly two parts, then checks `exp` (12 h).
+  Legacy tokens with role `admin` are mapped to `manager`. Cookie is `HttpOnly`, `SameSite=Lax`,
+  `Secure` in production. In production `AUTH_SECRET` is mandatory and must be ≥32 characters —
+  `secret()` throws instead of falling back to a known dev string, so missing config fails closed
+  rather than making cookies forgeable. Logout overwrites the cookie with an expired one using the
+  same attributes.
+- **Brute-force protection**: `src/lib/rate-limit.ts` is a bounded in-memory fixed-window limiter.
+  Login allows 5 attempts / 15 min per IP+email and 30 / 15 min per IP (successful login clears the
+  account key); public booking allows 30 creations / 10 min per IP (generous for shared mobile NAT).
+  The client IP comes from `x-forwarded-for` (set by hosting platforms). Per-instance only — a
+  multi-instance deployment should back it with Redis.
+- **HTTP security headers** (`next.config.ts` `headers()`): Content-Security-Policy
+  (`default-src 'self'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`,
+  `frame-ancestors 'none'`; `'unsafe-inline'` is required for Next's inline scripts/styles and
+  `'unsafe-eval'`/`ws:` are added in dev only for Turbopack HMR), `X-Frame-Options: DENY`,
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`,
+  `Permissions-Policy`, `Cross-Origin-Opener-Policy: same-origin`, HSTS in production;
+  `poweredByHeader: false`; admin pages and `/api/admin/*` send `Cache-Control: no-store`.
+- **Production seed safety**: no default passwords in production — `seedDatabase` refuses to create
+  the manager unless `ADMIN_PASSWORD` is set; `ensureDemoStaff` skips the reception/doctor demo
+  accounts unless `RECEPTION_PASSWORD`/`DOCTOR_PASSWORD` are configured. Demo login hints on
+  `/admin/login` are shown in development only, or in production when `SHOW_DEMO_CREDENTIALS=true`.
+- **Privacy on public pages**: the landing queue preview shows `First L.` instead of the full
+  patient name; the ticket page (reachable by reference alone) masks the phone number
+  (`+25571 ••• 222`); full patient details require an authenticated admin session.
 - **RBAC**: `ROLE_PERMISSIONS` in `src/lib/roles.ts` is the single source of truth.
   - `manager`: `appointments:manage`, `queue:manage`, `staff:manage`, `notifications:manage`.
   - `reception`: `appointments:manage`, `queue:manage`, `notifications:manage`.
@@ -194,7 +218,9 @@ mapped, same TEXT UTC timestamps so application code needs no second code path).
   server-side constants, the doctor's weekday schedule and DB state.
 - **SQL injection**: every query uses prepared statements with bound parameters; the only dynamic
   SQL fragments are whitelisted column order directions.
-- **CSV injection**: exported cells are sanitised in `src/lib/csv.ts`.
+- **CSV export**: `GET /api/admin/appointments/export` requires a session with
+  `appointments:manage` (401/403 otherwise), applies doctor scoping, validates the `date` parameter
+  (`YYYY-MM-DD` or empty, 400 otherwise), and `csvCell()` sanitises cells in `src/lib/csv.ts`.
 - **Enumeration**: appointment references use 6 characters from a 32-symbol alphabet (~1 billion
   combinations) and are checked for collision on insert.
 - **XSS**: React escapes all rendered data; no `dangerouslySetInnerHTML`.
@@ -307,7 +333,10 @@ mapped, same TEXT UTC timestamps so application code needs no second code path).
 | Queue number is per day clinic-wide | Not per doctor | Scope `MAX(queue_number)` by `doctor_id` if clinics want per-doctor numbering |
 | No automated test suite yet | Regressions caught manually | `node:test` with `DATABASE_PATH=:memory:` and `poolFactory` for Postgres; Playwright E2E |
 | No versioned migrations | Schema changes rely on idempotent DDL + one-time markers | Numbered migrations table (`schema_version`) |
-| No rate limiting / lockout | Login and booking are unthrottled | Per-IP/email counters (Redis on serverless) |
+| No rate limiting / lockout | Login and booking are throttled in memory per instance only; no account lockout | Shared store (Redis/Upstash) for global limits + lockout notifications |
+| CSP needs `'unsafe-inline'` for scripts | Inline-script XSS would not be blocked by CSP (React escaping is still the primary defence) | Nonce-based CSP via `proxy.ts` with `'strict-dynamic'` |
+| Public ticket relies on reference secrecy | Anyone who obtains the reference can view the ticket (phone masked, but name/reason visible) | Add phone last-4 verification or a signed per-ticket link |
+| No staff-management / audit-log UI | Accounts are seeded from env; role/password changes need SQL or redeploy | Admin users CRUD + password change + audit trail |
 
 ## 13. Likely interview questions (short answers)
 

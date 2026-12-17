@@ -30,6 +30,14 @@ const DEPT_COLORS = [
   "bg-rose-100 text-rose-700",
 ];
 
+// The live-queue preview is public, so show "First L." instead of the full name.
+function publicName(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/);
+  const first = parts[0] ?? "";
+  const last = parts.length > 1 ? parts[parts.length - 1] : "";
+  return last ? `${first} ${last[0].toUpperCase()}.` : first;
+}
+
 export default async function HomePage() {
   const today = clinicToday();
   const departments = await listIdarasWithCounts();
@@ -117,7 +125,7 @@ export default async function HomePage() {
 
                     <div className="mt-6 border-t border-dashed border-slate-200 pt-5">
                       <p className="text-base font-semibold text-slate-900">
-                        {featured.patient_name}
+                        {publicName(featured.patient_name)}
                       </p>
                       <p className="mt-0.5 text-sm text-slate-500">
                         {featured.doctor_title} {featured.doctor_name} · {featured.department_name}

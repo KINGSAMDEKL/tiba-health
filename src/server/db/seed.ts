@@ -120,25 +120,29 @@ async function seedDoctorSchedule(tx: DbDriver, doctorId: number, doctorIndex: n
 // and by the migration (existing DB); only inserts accounts that are missing.
 export async function ensureDemoStaff(db: DbDriver): Promise<void> {
   const firstDoctor = await db.get<{ id: number }>("SELECT id FROM doctors ORDER BY id LIMIT 1");
+  // In production, demo staff accounts are only created when their password is
+  // explicitly configured — never with the known development defaults.
+  const isProduction = process.env.NODE_ENV === "production";
 
   const accounts = [
     {
       email: (process.env.RECEPTION_EMAIL || "mapokezi@tiba.health").toLowerCase(),
       name: process.env.RECEPTION_NAME || "Zawadi Mrema",
-      password: process.env.RECEPTION_PASSWORD || "Mapokezi@2026",
+      password: process.env.RECEPTION_PASSWORD || (isProduction ? null : "Mapokezi@2026"),
       role: "reception",
       doctorId: null as number | null,
     },
     {
       email: (process.env.DOCTOR_EMAIL || "daktari@tiba.health").toLowerCase(),
       name: process.env.DOCTOR_NAME || (firstDoctor ? "Amina Hassan" : "Daktari Tiba"),
-      password: process.env.DOCTOR_PASSWORD || "Daktari@2026",
+      password: process.env.DOCTOR_PASSWORD || (isProduction ? null : "Daktari@2026"),
       role: "doctor",
       doctorId: firstDoctor?.id ?? null,
     },
   ];
 
   for (const account of accounts) {
+    if (!account.password) continue;
     if (account.role === "doctor" && account.doctorId === null) continue;
     const existing = await db.get<{ id: number }>("SELECT id FROM admin_users WHERE email = ?", [
       account.email,
@@ -176,13 +180,15 @@ export async function seedDatabase(db: DbDriver): Promise<void> {
       }
     }
 
-    // Manager account (credentials come from environment variables).
+    // Manager account (credentials come from environment variables). In
+    // production there is no default password: refuse to seed known credentials.
     const adminEmail = (process.env.ADMIN_EMAIL || "admin@tiba.health").toLowerCase();
-    const adminPassword = process.env.ADMIN_PASSWORD || "Tiba@2026";
+    const isProduction = process.env.NODE_ENV === "production";
+    const adminPassword = process.env.ADMIN_PASSWORD || (isProduction ? "" : "Tiba@2026");
     const adminName = process.env.ADMIN_NAME || "Amani Kileo";
-    if (!process.env.ADMIN_PASSWORD) {
-      console.warn(
-        "[tiba] ADMIN_PASSWORD is not set — seeded the default demo password. Set it in production.",
+    if (!adminPassword) {
+      throw new Error(
+        "[tiba] ADMIN_PASSWORD must be set in production — refusing to seed the default demo password.",
       );
     }
     await tx.run(

@@ -305,17 +305,22 @@ Connection (`server/db/connection.ts`): lazy promise cached on `globalThis.__tib
 | Password storage | scrypt, 16-byte random salt, 64-byte key, `timingSafeEqual` |
 | Session theft via JS | Cookie `HttpOnly`, not in `localStorage` |
 | CSRF | `SameSite=Lax` cookie + Server Actions require POST and same-origin |
-| XSS | React escaping; no `dangerouslySetInnerHTML`; token unreadable by JS |
+| XSS | React escaping; no `dangerouslySetInnerHTML`; CSP header restricts script/style/connect origins; `X-Content-Type-Options: nosniff` |
+| Clickjacking | `X-Frame-Options: DENY` + CSP `frame-ancestors 'none'` |
+| Transport | `Secure` cookie in production + HSTS header; `Referrer-Policy`, `Permissions-Policy`, `X-Powered-By` off |
 | SQL injection | 100 % prepared statements with `?` parameters; sort direction whitelisted to ASC/DESC |
 | Unauthorised admin access | `requireAdmin()` in `(panel)/layout.tsx` **and every admin action**; verified 307 redirect when logged out |
 | Privilege escalation | `requirePermission()` on every restricted page/action; nav hiding is cosmetic only; verified reception→doctors 307, doctor→notifications 307 |
 | Cross-doctor data access | `scopeDoctorId` on every list/stat/queue/export + ownership check on `updateStatusAction`; verified doctor CSV contains only own rows |
-| CSV formula injection | `csvCell()` prefixes `'` for cells starting with `= + - @`, tab or CR |
-| Cookie tampering | HMAC-SHA256 signature verified with `timingSafeEqual`; expiry checked |
-| User enumeration | Generic "barua pepe au neno la siri si sahihi" error; password hash path always executed |
-| Secrets | `.env` git-ignored; `AUTH_SECRET` env in prod (code logs warning if missing); gateway keys server-side only |
+| CSV formula injection | `csvCell()` prefixes `'` for cells starting with `= + - @`, tab or CR; export also requires `appointments:manage`, validates `date` and is doctor-scoped |
+| Cookie tampering | HMAC-SHA256 signature verified with `timingSafeEqual`; exactly two token parts; expiry checked |
+| User enumeration | Generic "barua pepe au neno la siri si sahihi" error; scrypt always runs (dummy hash for unknown emails) |
+| Brute force / spam | In-memory fixed-window limiter (`lib/rate-limit.ts`): login 5/15 min per IP+email + 30/15 min per IP, booking 30/10 min per IP |
+| Secrets | `.env` git-ignored + `.dockerignore`; `AUTH_SECRET` mandatory (≥32 chars) in production — throws instead of dev fallback; gateway keys server-side only |
+| Production defaults | No default passwords in production (`ADMIN_PASSWORD` required; demo staff only if their passwords are set); demo login hints hidden in prod unless `SHOW_DEMO_CREDENTIALS=true` |
+| Privacy on public pages | Landing shows "Zainab M." instead of full name; ticket masks phone (`+25571 ••• 222`); admin pages `Cache-Control: no-store` |
 
-**Gaps I will name before they do:** no rate limiting on login/booking, no account lockout, no staff-management UI (accounts are seeded from env — no create/disable/role-change screen), no audit log, no password change UI, demo credentials hardcoded in login page, `AUTH_SECRET` fallback in dev, inline notification dispatch without retry backoff.
+**Gaps I will name before they do:** rate limiter is in-memory per instance (needs Redis for global limits on serverless), no account lockout, no staff-management UI (accounts are seeded from env — no create/disable/role-change screen), no audit log, no password change UI, CSP needs `'unsafe-inline'` for Next's inline scripts, public ticket relies on reference secrecy (no extra PIN), inline notification dispatch without retry backoff.
 
 ---
 
@@ -394,13 +399,15 @@ Use **Situation → Action → Result → Lesson**, 60–90 s. Never be defensiv
 - Cancelled appointments keep the slot occupied (unique constraint).
 - Queue number is per day across the clinic, not per doctor.
 - Polling (15 s), not realtime push.
-- No rate limiting / lockout / password-change UI / audit log / staff-management UI.
-- No staff-management UI: accounts (manager, reception, doctor) are seeded from env; changing roles means SQL or a new page.
+- No rate limiting / lockout — *now fixed*: login and booking are throttled in memory per instance; still no account lockout and limits are not shared across serverless instances.
+- No password-change UI / audit log / staff-management UI: accounts (manager, reception, doctor) are seeded from env; changing roles means SQL or a new page.
 - Notifications are dispatched inline (best-effort, 8 s timeout) with no background worker or retry backoff.
 - Schedules are weekly only — no date-specific holidays/leave.
-- `AUTH_SECRET` has an insecure dev fallback if unset.
+- CSP requires `'unsafe-inline'` for Next's inline scripts (external scripts/framing still blocked).
+- Public ticket URL relies on reference secrecy (phone masked, but name/reason visible); no extra PIN.
 - Some admin notice strings are still mixed English/Swahili (e.g., "department was created", "Idara updated", "is now active").
 - Seed data is relative to the day of seeding (demo looks stale after midnight unless reset).
+- In production, demo login hints are hidden unless `SHOW_DEMO_CREDENTIALS=true`; demo staff accounts are only seeded when their passwords are configured.
 
 ---
 

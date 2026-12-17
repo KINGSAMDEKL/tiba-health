@@ -14,6 +14,15 @@ export const dynamic = "force-dynamic";
 
 export const metadata = { title: "Miadi yako" };
 
+// This page is reachable with only the reference, so the phone number is
+// masked (keeps enough digits for the patient to recognise it).
+function maskPhone(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  if (digits.length <= 7) return "••••••";
+  const prefix = phone.trim().startsWith("+") ? "+" : "";
+  return `${prefix}${digits.slice(0, 5)} ••• ${digits.slice(-3)}`;
+}
+
 const TIMELINE: { status: AppointmentStatus; label: string; hint: string }[] = [
   { status: "booked", label: "Imewekwa", hint: "Nafasi imehifadhiwa" },
   { status: "checked_in", label: "Amesajiliwa", hint: "Yupo mapokezi" },
@@ -92,7 +101,7 @@ export default async function AppointmentPage({
                   Mgonjwa
                 </dt>
                 <dd className="mt-1 font-semibold text-slate-900">{appointment.patient_name}</dd>
-                <dd className="text-xs text-slate-500">{appointment.patient_phone}</dd>
+                <dd className="text-xs text-slate-500">{maskPhone(appointment.patient_phone)}</dd>
               </div>
               <div>
                 <dt className="text-xs font-medium uppercase tracking-wider text-slate-400">

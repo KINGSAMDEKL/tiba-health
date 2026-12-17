@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { SLOT_TIMES } from "@/lib/constants";
 import { isSlotInPast, isValidBookableDate } from "@/lib/dates";
+import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { validatePatient } from "@/lib/validation";
 import { notifyAppointment } from "@/server/notifications/dispatch";
 import { getDoctor } from "@/server/repositories/doctors";
@@ -66,6 +67,16 @@ export type BookingInput = {
 // here regardless of what the client sent.
 export async function createBookingAction(input: BookingInput): Promise<BookingResult> {
   if (!input || typeof input !== "object") return { ok: false, error: "Ombi si sahihi." };
+
+  // Anti-spam cap per client address (generous enough for shared mobile NAT).
+  const ip = await clientIp();
+  const limit = checkRateLimit(`booking:${ip}`, 30, 10 * 60 * 1000);
+  if (!limit.allowed) {
+    return {
+      ok: false,
+      error: "Maombi mengi mno kwa muda mfupi. Tafadhali subiri kidogo kisha ujaribu tena.",
+    };
+  }
 
   const doctorId = Number(input.doctorId);
   if (!Number.isInteger(doctorId) || doctorId <= 0) {
