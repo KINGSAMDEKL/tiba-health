@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { PulseIcon } from "@/components/icons";
 import { TrackForm } from "@/components/TrackForm";
+import { MobileMenu } from "@/components/site/MobileMenu";
 import { btnPrimary } from "@/lib/ui";
 
 export function SiteHeader() {
@@ -35,6 +36,7 @@ export function SiteHeader() {
           <Link href="/book" className={`${btnPrimary} h-10 px-3.5 text-xs sm:text-sm`}>
             Weka miadi
           </Link>
+          <MobileMenu />
         </div>
       </div>
     </header>
