@@ -2,7 +2,7 @@ import { AutoRefresh } from "@/components/AutoRefresh";
 import { StatusPill } from "@/components/StatusPill";
 import { SubmitButton } from "@/components/SubmitButton";
 import { ActivityIcon, ClockIcon, MapPinIcon, RefreshIcon } from "@/components/icons";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission, scopeDoctorId } from "@/lib/auth";
 import { clinicToday, formatDateLong } from "@/lib/dates";
 import { btnSmall, btnSmallDanger, btnSmallPrimary, card, input } from "@/lib/ui";
 import { callNextAction, updateStatusAction } from "@/server/actions/appointments";
@@ -16,15 +16,18 @@ type QueuePageProps = {
 };
 
 export default async function AdminQueuePage({ searchParams }: QueuePageProps) {
-  await requireAdmin();
+  const session = await requirePermission("queue:manage");
   const { doctorId: doctorParam } = await searchParams;
   const parsedDoctorId = doctorParam ? Number(doctorParam) : undefined;
-  const doctorId =
+  const requestedDoctorId =
     parsedDoctorId && Number.isInteger(parsedDoctorId) ? parsedDoctorId : undefined;
+  // Doctors are locked to their own queue; other roles can filter freely.
+  const scope = scopeDoctorId(session);
+  const doctorId = scope ?? requestedDoctorId;
 
   const today = clinicToday();
-  const doctors = listDoctorsWithIdara();
-  const queue = getQueueForDate(today, doctorId);
+  const doctors = await listDoctorsWithIdara();
+  const queue = await getQueueForDate(today, doctorId);
 
   const nowServing = queue.filter((a) => a.status === "in_consultation");
   const waiting = queue.filter((a) => a.status === "checked_in");
@@ -55,29 +58,31 @@ export default async function AdminQueuePage({ searchParams }: QueuePageProps) {
           </p>
         </div>
 
-        <form method="get" className="flex items-end gap-2">
-          <div>
-            <label htmlFor="doctorId" className="mb-1 block text-xs font-semibold text-slate-500">
-              Doctor
-            </label>
-            <select
-              id="doctorId"
-              name="doctorId"
-              defaultValue={doctorId ? String(doctorId) : ""}
-              className={`${input} h-10 py-0 text-sm`}
-            >
-              <option value="">All doctors</option>
-              {doctors.map((doctor) => (
-                <option key={doctor.id} value={doctor.id}>
-                  {doctor.title} {doctor.name} · {doctor.department_name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <button type="submit" className={`${btnSmall} h-10 px-3`}>
-            Chuja
-          </button>
-        </form>
+        {scope === undefined && (
+          <form method="get" className="flex items-end gap-2">
+            <div>
+              <label htmlFor="doctorId" className="mb-1 block text-xs font-semibold text-slate-500">
+                Doctor
+              </label>
+              <select
+                id="doctorId"
+                name="doctorId"
+                defaultValue={doctorId ? String(doctorId) : ""}
+                className={`${input} h-10 py-0 text-sm`}
+              >
+                <option value="">All doctors</option>
+                {doctors.map((doctor) => (
+                  <option key={doctor.id} value={doctor.id}>
+                    {doctor.title} {doctor.name} · {doctor.department_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button type="submit" className={`${btnSmall} h-10 px-3`}>
+              Chuja
+            </button>
+          </form>
+        )}
       </div>
 
       {/* Call next */}

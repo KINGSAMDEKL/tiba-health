@@ -8,14 +8,18 @@ This document explains how the system is built and why. It is written to be read
 | -------- | ------ | ----------------------- | ------ |
 | Framework | Next.js 16 App Router (React 19, TypeScript strict) | Express + React SPA | One codebase: Server Components read the DB directly, Server Actions handle mutations; no hand-written REST layer |
 | Styling | Tailwind CSS 4 | CSS Modules, component library | Fast, consistent design system in `src/lib/ui.ts`; no UI dependency |
-| Database | SQLite through `node:sqlite` (built into Node 24+) | Prisma + SQLite, Drizzle, Postgres | Zero native modules and no codegen/download; real SQL, constraints and transactions; the repository layer isolates SQL so Postgres is a contained swap |
-| Data access | Hand-written repositories with prepared statements | ORM | Shows SQL competence; full control over transactions and indexes |
-| Auth | `node:crypto` scrypt hashing + HMAC-SHA256 signed cookie | NextAuth, JWT library, session table | Small surface, no dependency; demonstrates hashing, token signing, timing-safe compare, HttpOnly cookies |
+| Database (local) | SQLite through `node:sqlite` (built into Node 24+) | Prisma + SQLite, Drizzle | Zero native modules and no codegen/download; real SQL, constraints and transactions; default so the demo runs with `npm install` only |
+| Database (serverless) | PostgreSQL through `pg` when `DATABASE_URL` is set; optional `DATABASE_READ_URL` replica | Hosted BaaS client (Supabase JS), ORM | Same SQL runs on both engines via one `DbDriver` interface; `pg` is the only runtime dependency and is bundled with `transpilePackages` |
+| Data access | Hand-written repositories over a driver-agnostic `DbDriver` | ORM | Shows SQL competence; full control over transactions and indexes; repository layer never knows which engine is active |
+| Auth | `node:crypto` scrypt hashing + HMAC-SHA256 signed cookie carrying `role` and `doctorId` | NextAuth, JWT library, session table | Small surface, no dependency; demonstrates hashing, token signing, timing-safe compare, HttpOnly cookies |
+| Authorisation | Role + permission matrix in `src/lib/roles.ts` (`manager`, `reception`, `doctor`) | Row-level DB policies | Explicit, testable, enforced in layout, pages and every action; doctor scoping is a single helper (`scopeDoctorId`) |
 | Validation | Small server-side parsers (`src/lib/validation.ts`) | Zod | No extra install; same pattern (parse → typed result) |
 | Realtime-ish UI | `router.refresh()` on a 15 s interval | WebSockets / SSE | Stateless, works everywhere, good enough for a queue board; zero infrastructure |
-| Deploy | `output: "standalone"` + multi-stage Dockerfile | Vercel | Keeps a persistent SQLite volume on platforms like Render/Railway/Fly/VPS |
+| Deploy | `output: "standalone"` + multi-stage Dockerfile for SQLite, or Vercel/serverless with Postgres | Vercel only | Same code supports a persistent SQLite volume on Render/Railway/Fly/VPS **and** serverless Postgres |
 
-No runtime dependencies beyond `next`, `react`, `react-dom`.
+Runtime dependencies: `next`, `react`, `react-dom`, and `pg` (Postgres driver; imported lazily — never needed on SQLite).
+
+> **Build note:** `pg` is on Next's server-external list, which makes Turbopack create a junction into `.next/node_modules`. That fails on filesystems without reparse-point support, so `next.config.ts` sets `transpilePackages: ["pg"]` — this also lets Turbopack bundle `pg` for standalone output.
 
 ## 2. System architecture
 
@@ -31,100 +35,166 @@ No runtime dependencies beyond `next`, `react`, `react-dom`.
 │                                                                    │
 │  app/ routes              server/actions/*  ("use server")         │
 │  - pages (force-dynamic)   - booking, auth, appointments,          │
-│  - admin (panel)/layout      doctors, departments                  │
-│    └─ requireAdmin()        └─ validate + authorise                │
+│  - admin (panel)/layout      doctors, departments, notifications   │
+│    └─ requireAdmin()        └─ requirePermission + validate        │
+│  - api/health, api/admin/appointments/export                       │
 │                                                                    │
-│  lib/  constants · dates · validation · password · auth · ui       │
+│  lib/  constants · dates · roles · validation · password · auth ·  │
+│        csv · notifications · ui                                    │
 │                                                                    │
 │  server/repositories/*   ← only code that touches SQL              │
-│  server/db/connection.ts ← singleton DatabaseSync + transaction()  │
-└───────────────────────────────┬────────────────────────────────────┘
-                                ▼
-                     data/tiba.db (SQLite, WAL, FK on)
+│  server/notifications/   ← outbox dispatch (WhatsApp / SMS)        │
+│  server/db/connection.ts ← lazy init, primary/read routing, tx     │
+│  server/db/types.ts      ← DbDriver interface (get/all/run/exec/   │
+│                            transaction/close)                      │
+└───────────────┬────────────────────────────────┬───────────────────┘
+                ▼                                ▼
+     SqliteDriver (node:sqlite)       PostgresDriver (pg Pool)
+     data/tiba.db, WAL, FK on         primary pool + optional read pool
 ```
 
 ### Request lifecycle examples
 
 **Booking (mutation)**
-1. `BookingWizard` (client) calls `createBookingAction(input)` when the form is submitted.
-2. Action re-validates: integer doctor id, date inside the booking window, time in `SLOT_TIMES`,
-   not in the past, patient fields via `validatePatient`, doctor exists and is active.
-3. `createAppointment()` opens `BEGIN IMMEDIATE`, confirms the doctor is active, checks the slot is
-   free, computes `queue_number = MAX(queue_number)+1` for that date, inserts with a generated
-   reference (retrying on the rare reference collision), commits.
+1. `BookingWizard` (client) calls `getAvailabilityAction(doctorId, date)` whenever doctor/date changes.
+   Availability is the doctor's weekday schedule (`doctor_schedules`) minus booked and past slots; a day
+   with no slots returns `{ ok: true, times: [], dayOff: true }` and the wizard shows "Daktari hayupo kwa siku hii".
+2. On submit `createBookingAction(input)` re-validates: integer doctor id, date inside the booking window,
+   time in `SLOT_TIMES` **and in that doctor's schedule for that weekday**, not in the past, patient fields
+   via `validatePatient`, doctor exists and is active.
+3. `createAppointment()` opens a transaction (`BEGIN IMMEDIATE` on SQLite, checked-out client on Postgres),
+   confirms the doctor is active, checks the slot is free, computes `queue_number = MAX(queue_number)+1`
+   for that date, inserts with a generated reference (retrying on the rare reference collision), commits.
 4. On `UNIQUE` violation → `SlotTakenError` → action returns `{ ok:false, error }`.
-5. On success the client navigates to `/appointments/<reference>`.
+5. On success the action calls `notifyAppointment()` (outbox + best-effort dispatch) and the client
+   navigates to `/appointments/<reference>`.
 
 **Tracking page (read)**
 1. `GET /appointments/TB-…` renders a dynamic Server Component.
-2. `getAppointmentByReference()` joins appointments → doctors → departments in one query.
+2. `getAppointmentByReference()` joins appointments → doctors → departments in one query (primary pool).
 3. `queuePositionFor()` counts earlier active tickets for the same doctor that day.
 4. If the appointment is active today, `<AutoRefresh />` refreshes the route every 15 s.
 
 **Admin action (authorised mutation)**
 1. Form posts to a Server Action with hidden `id`/`status`.
-2. Action calls `requireAdmin()` again (never relies on the layout check alone).
-3. `updateAppointmentStatus()` loads the current row and validates against `ALLOWED_TRANSITIONS`.
-4. `revalidatePath()` refreshes affected admin pages.
+2. Action calls `requirePermission("appointments:manage")` (or `queue:manage`, `staff:manage`,
+   `notifications:manage`) — never relies on the layout check alone.
+3. A doctor session is additionally scoped: status changes are refused unless the appointment belongs to
+   `session.doctorId`; `callNextAction` uses `scopeDoctorId(session) ?? parsedDoctorId`.
+4. `updateAppointmentStatus()` loads the current row and validates against `ALLOWED_TRANSITIONS`, then
+   `notifyAppointment()` records the status message in the outbox.
+5. `revalidatePath()` refreshes affected admin pages.
+
+**CSV export (route handler)**
+1. `GET /api/admin/appointments/export?date=&status=&q=&doctorId=` checks the session and
+   `appointments:manage`, then applies `scopeDoctorId` so a doctor can only export their own rows.
+2. `listAppointments` runs the shared `buildFilter` on the read pool with `limit: 5000`, newest first.
+3. `toCsv()` emits UTF-8 BOM + CRLF, RFC 4180 quoting and a CSV-injection guard (cells starting with
+   `= + - @`, tab or CR are prefixed with `'`). Response is `text/csv; charset=utf-8`, `no-store`.
 
 ## 3. Data model
 
 ```
-departments 1───* doctors 1───* appointments
+departments 1───* doctors 1───* doctor_schedules
    id PK           id PK           id PK
-   name            name            reference UNIQUE
-   slug UNIQUE     title           patient_name / patient_phone / reason
-   description     specialty       doctor_id FK
-   is_active       department_id FK scheduled_at, slot_key
-   created_at      room            queue_number, queue_date
-                   is_active       status CHECK(...)
-                   created_at      created_at, updated_at
+   name            name            doctor_id FK → doctors ON DELETE CASCADE
+   slug UNIQUE     title           weekday 1..6 CHECK
+   description     specialty       slots TEXT (CSV of "HH:mm")
+   is_active       department_id   UNIQUE(doctor_id, weekday)
+   created_at      room
+                   is_active
+                   created_at
 
-admin_users: id, email UNIQUE, name, password_hash (scrypt salt:hash), role, created_at
+doctors 1───* appointments
+                id PK
+                reference UNIQUE
+                patient_name / patient_phone / reason
+                doctor_id FK
+                scheduled_at, slot_key
+                queue_number, queue_date
+                status CHECK(...)
+                created_at, updated_at
+                UNIQUE(doctor_id, slot_key)
+
+admin_users: id, email UNIQUE, name, password_hash (scrypt salt:hash),
+             role CHECK('manager','reception','doctor'), doctor_id FK NULL, created_at
+
+notifications: id, appointment_id FK NOT NULL ON DELETE CASCADE,
+               channel CHECK('whatsapp','sms'), recipient, message,
+               status CHECK('queued','sent','failed'),
+               provider_ref, error, created_at, sent_at
+
+schema_meta: key PK, value — one-time migration markers (e.g. schedules_backfilled_v1)
 ```
+
+The same logical schema exists twice in `src/server/db/schema.ts`: `SCHEMA_SQL` (SQLite, `STRICT` tables)
+and `PG_SCHEMA_SQL` (Postgres: `SERIAL` ids, named `UNIQUE` constraints so violation messages can be
+mapped, same TEXT UTC timestamps so application code needs no second code path). Both are idempotent
+(`CREATE TABLE/INDEX IF NOT EXISTS`).
 
 **Constraints that carry business meaning**
 
 - `UNIQUE(doctor_id, slot_key)` — a doctor cannot have two appointments in the same slot.
+- `UNIQUE(doctor_id, weekday)` — one schedule row per doctor per weekday.
 - `UNIQUE(reference)` — booking references are unique and indexed.
 - `FOREIGN KEY … ON DELETE RESTRICT` — cannot delete a department that still has doctors, or a
-  doctor that has appointments; repositories check first and return friendly errors.
-- `CHECK (status IN (...))` — invalid statuses can never reach the database.
-- `STRICT` tables — SQLite enforces declared column types.
+  doctor that has appointments; repositories check first and return friendly errors. Deleting a doctor
+  cascades to their schedule rows.
+- `CHECK (status IN (...))`, `CHECK (weekday BETWEEN 1 AND 6)`, `CHECK (role IN (...))` — invalid
+  values can never reach the database.
+- `STRICT` tables (SQLite) — declared column types are enforced.
 
 **Indexes**
 
 - `idx_appointments_queue_date (queue_date, status)` — queue board, stats, daily counts.
 - `idx_appointments_doctor_slot (doctor_id, queue_date)` — availability lookups.
 - `idx_doctors_department (department_id)` — department joins.
+- `idx_notifications_appointment (appointment_id)`, `idx_notifications_created (created_at)` — outbox listing.
+- `idx_doctor_schedules_doctor (doctor_id)` — schedule lookups.
 
 ## 4. Concurrency and invariants
 
 - **Slot uniqueness**: checked in application code for a friendly error, guaranteed by the
   database constraint under race conditions. If two requests pass the pre-check simultaneously,
   one insert fails with `UNIQUE` and is mapped to `SlotTakenError`.
-- **Queue numbers**: `SELECT MAX(queue_number)` and `INSERT` happen inside one `BEGIN IMMEDIATE`
-  transaction. SQLite takes the write lock up front, so the two bookings are serialised.
+- **Queue numbers**: `SELECT MAX(queue_number)` and `INSERT` happen inside one transaction.
+  SQLite uses `BEGIN IMMEDIATE` (write lock up front, serialised in-process by a promise-chain lock);
+  Postgres checks out a dedicated pool client and uses `BEGIN`/`COMMIT`/`ROLLBACK`. In both cases the
+  `UNIQUE(doctor_id, slot_key)` constraint is the final backstop.
 - **Double-submit protection**: client disables the submit button while pending; the unique slot
   constraint is the server-side backstop.
+- **Cross-engine SQL**: queries use `?` placeholders. The Postgres driver rewrites them to `$1..$n`
+  with a quote-aware scanner (`toPositional`), appends `RETURNING id` to plain `INSERT`s so both engines
+  can return `lastInsertId`, and normalises PG error codes (`23505` → `"UNIQUE constraint failed: <table.column>"`,
+  `23503` FK, `23514` CHECK) so repository error handling is identical on both engines.
+- **Portability rules**: no `COLLATE NOCASE` (use `LOWER(col)`), timestamps stay `TEXT` in UTC
+  `YYYY-MM-DD HH:MM:SS` with `utcNow()` passed as a bound parameter, and `GROUP BY` lists every
+  non-aggregated column.
 
 ## 5. Security
 
 - **Passwords**: scrypt with a per-user random salt (16 bytes), 64-byte derived key, stored as
   `salt:hash`; verification uses `timingSafeEqual`. The login action always runs a comparison path
   so timing does not reveal whether an email exists.
-- **Sessions**: `payload.sig` cookie. Payload is base64url JSON `{sub, email, name, role, exp}`;
+- **Sessions**: `payload.sig` cookie. Payload is base64url JSON `{sub, email, name, role, doctorId, exp}`;
   signature is HMAC-SHA256 over the payload with `AUTH_SECRET`; verification recomputes and
-  compares with `timingSafeEqual`, then checks `exp` (12 h). Cookie is `HttpOnly`, `SameSite=Lax`,
-  `Secure` in production.
-- **Authorisation**: `requireAdmin()` in the `(panel)` layout protects rendering; every admin
-  Server Action calls it independently. Unauthenticated `/admin/*` requests redirect to
-  `/admin/login` (verified: 307).
+  compares with `timingSafeEqual`, then checks `exp` (12 h). Legacy tokens with role `admin` are
+  mapped to `manager`. Cookie is `HttpOnly`, `SameSite=Lax`, `Secure` in production.
+- **RBAC**: `ROLE_PERMISSIONS` in `src/lib/roles.ts` is the single source of truth.
+  - `manager`: `appointments:manage`, `queue:manage`, `staff:manage`, `notifications:manage`.
+  - `reception`: `appointments:manage`, `queue:manage`, `notifications:manage`.
+  - `doctor`: `appointments:manage`, `queue:manage` — and `scopeDoctorId(session)` returns
+    `session.doctorId ?? -1`, forcing every list, dashboard aggregate, queue query, CSV export and
+    status mutation onto that doctor's rows only.
+  Enforcement happens in three layers: `AdminNav` hides links (`hasPermission`), pages call
+  `requirePermission(...)` (redirects to `/admin` when lacking the permission), and every action
+  re-checks the permission plus ownership. Unauthenticated `/admin/*` redirects to `/admin/login` (307).
 - **Input validation**: all mutations re-validate types, ranges and enumerations on the server.
   Public booking cannot choose arbitrary dates/times/doctors — every field is checked against
-  server-side constants and DB state.
+  server-side constants, the doctor's weekday schedule and DB state.
 - **SQL injection**: every query uses prepared statements with bound parameters; the only dynamic
   SQL fragments are whitelisted column order directions.
+- **CSV injection**: exported cells are sanitised in `src/lib/csv.ts`.
 - **Enumeration**: appointment references use 6 characters from a 32-symbol alphabet (~1 billion
   combinations) and are checked for collision on insert.
 - **XSS**: React escapes all rendered data; no `dangerouslySetInnerHTML`.
@@ -135,70 +205,138 @@ admin_users: id, email UNIQUE, name, password_hash (scrypt salt:hash), role, cre
 - Appointments store wall-clock clinic time: `scheduled_at = "YYYY-MM-DDTHH:mm:00"`,
   `slot_key = "YYYY-MM-DDTHH:mm"`, `queue_date = "YYYY-MM-DD"`.
 - "Today" and "now" are formatted with `Intl.DateTimeFormat` in that timezone, so the server's own
-  clock timezone (UTC on hosts, EAT locally) never changes behaviour.
+  clock timezone (UTC on hosts, EAT locally) never changes behaviour. `utcNow()` produces the UTC
+  `YYYY-MM-DD HH:MM:SS` string used for `created_at`/`updated_at`/`sent_at`.
 - "Past slot" = date before today, or today with time `<=` current clinic time (lexicographic
   compare on `HH:mm` works).
+- Weekdays use ISO numbering 1 = Monday … 6 = Saturday; Sunday (0) is closed clinic-wide.
 
-## 7. Validation and error handling
+## 7. Per-doctor schedules
+
+- `doctor_schedules` holds one row per `(doctor_id, weekday)` with `slots` as a comma-separated list of
+  `HH:mm` values. A missing weekday row means the doctor does not work that day.
+- `normalizeSlots()` filters values against `SLOT_TIMES`, de-duplicates and sorts them, so a forged
+  form post can never introduce an unknown time.
+- New doctors get the clinic default (Mon–Sat, all `SLOT_TIMES`) via `setDefaultDoctorSchedule()`.
+- The admin matrix on `/admin/doctors` renders a checkbox per weekday × slot and posts
+  `slots_<weekday>` fields to `updateDoctorScheduleAction` (manager only), which replaces the
+  schedule in one transaction.
+- Seed creates realistic variations (some doctors off Monday/Saturday/Wednesday, one mornings only).
+  A one-time migration (`schema_meta` key `schedules_backfilled_v1`) backfills defaults for databases
+  created before schedules existed; `npm run db:reset` restores the demo variations.
+- Availability (`getAvailabilityAction`) and booking (`createBookingAction`) both call
+  `getDoctorSlotsForDate(doctorId, date)`; the database transaction is unchanged — the schedule is
+  authoritative in the action, and the `UNIQUE(doctor_id, slot_key)` constraint still guards races.
+
+## 8. Validation and error handling
 
 - `Validated<T> = { ok: true; value: T } | { ok: false; error: string }` — parsers return either a
   typed value or a human message; actions translate that straight into UI feedback.
-- Expected failures (slot taken, invalid transition, delete blocked by FK) are returned as data,
-  not thrown. Unexpected errors are logged (`console.error("[tiba] …")`) and replaced with a
-  generic message so internals never leak.
+- Expected failures (slot taken, invalid transition, delete blocked by FK, permission denied) are
+  returned as data, not thrown. Unexpected errors are logged (`console.error("[tiba] …")`) and replaced
+  with a generic message so internals never leak.
 - Admin CRUD actions redirect back with `?notice=` / `?error=` query params; the page renders a
   banner. Status transitions on tables revalidate in place without navigation.
 
-## 8. Performance and UX
+## 9. Notifications (outbox)
 
-- Server Components query SQLite synchronously on the same process — sub-millisecond reads, no
-  network hop.
-- Prepared statements are created per call; `DatabaseSync` is synchronous, so there are no
-  connection-pool concerns for this scale. For heavy analytics this is the first thing to move
-  (worker thread or Postgres).
+- Every booking and status change calls `notifyAppointment()`, which builds a Kiswahili message from
+  `buildStatusMessage()` and inserts a row in `notifications` (`queued`) **after** the appointment
+  transaction has committed — a notification failure can never roll back a booking.
+- `dispatchNotification()` then sends through the configured channel (`NOTIFY_CHANNEL`, default
+  `whatsapp`): WhatsApp Cloud API (`WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`) or Beem Africa
+  SMS (`SMS_API_KEY`, `SMS_SECRET_KEY`, `SMS_SENDER_ID`), with an 8 s timeout.
+- Result mapping: success → `sent` + provider ref; missing credentials → stays `queued` (demo mode);
+  provider error → `failed` with the reason. `/admin/notifications` shows the gateway status and can
+  retry queued/failed messages (`sendPendingNotifications()`), gated by `notifications:manage`.
+- This is an outbox pattern without a separate worker: delivery is inline and best-effort, which is
+  fine for clinic volume. A production deployment would move `sendPendingNotifications()` into a cron
+  job or queue consumer — the table already supports it.
+
+## 10. Performance and UX
+
+- Repositories are async over a single driver interface. On SQLite queries are in-process; on Postgres
+  they go through a pooled connection (`DB_POOL_MAX`, default 5) — and `pg` is imported lazily so
+  SQLite deployments never load it.
+- **Read replicas**: `queryAllRead`/`queryOneRead` route reporting reads (appointment lists, stats,
+  department breakdown, dashboard, queue board, CSV export) to the `DATABASE_READ_URL` pool when set,
+  falling back to the primary. Fresh-write paths (booking, availability, status changes, notifications,
+  tracking by reference) always read the primary to avoid replication lag.
 - `force-dynamic` on data pages avoids stale build-time snapshots; admin/queue freshness matters
   more than static caching here.
 - Live queue and ticket pages refresh via `router.refresh()` every 15 s, paused when the tab is
   hidden (`document.visibilityState`).
+- Appointment history is paginated in SQL (`COUNT(*)` + `LIMIT/OFFSET`) instead of loading everything;
+  the unpaginated list is capped at 5000 rows for CSV export.
 - Booking wizard sets loading state from event handlers (not synchronously in effects), avoiding
   cascading renders — also keeps React's `set-state-in-effect` lint rule happy.
 - Cleanup on `useEffect` prevents setting state after a doctor/date change ("cancelled" flag).
 
-## 9. Verification done
+## 11. Verification done
 
 - `npx tsc --noEmit` — strict TypeScript passes.
 - `npm run lint` — ESLint (Next core-web-vitals + TypeScript) passes with zero warnings.
 - `npm run build` — production build succeeds, no warnings; `output: "standalone"` generated.
 - Route checks: `/`, `/book`, `/admin/login`, `/api/health` → 200; `/admin`, `/admin/queue` → 307
-  to login when unauthenticated; unknown reference → 404.
+  to login when unauthenticated; unknown reference → 404; `/api/health` reports `dialect: "sqlite"`.
 - Repository smoke tests (temporary route, removed afterwards): department + doctor
   create/update/delete; booking; duplicate-slot rejection via `SlotTakenError`; valid transition
   `booked → checked_in`; invalid transition `checked_in → completed` rejected with message;
   `takeNextWaiting` promoting the first checked-in patient; stats aggregation matching the seed.
+- Runtime smoke tests on the dev server with minted HMAC cookies:
+  - manager → `/admin/doctors` 200 (schedule matrix renders), `/admin/notifications` 200,
+    `/admin/queue` 200, CSV export 200 (12-column header).
+  - reception → `/admin/doctors` 307 → `/admin` (no `staff:manage`), notifications 200, queue 200.
+  - doctor → doctors 307, notifications 307, appointments 200 with "zako tu" (own rows only),
+    queue 200 with the doctor filter hidden, CSV export contains only their own rows.
+  - Pagination: 15 seeded appointments → "Ukurasa 2 kati ya 2 · jumla ya miadi 15".
+  - Schedules: seeded variations confirmed (doctor 2 off Monday, 5 off Saturday, 7 off Wednesday,
+    10 mornings only = 36 slots); a day off returns the empty-slot message in the wizard.
+- **Postgres path** is verified by types, lint and production build, and by code review against the
+  `pg` API; no live Postgres server has been run in this environment. `PostgresDriverOptions.poolFactory`
+  exists as a test hook (e.g. `pg-mem`) for automated coverage.
 
-## 10. Known limitations and scaling path
+## 12. Known limitations and scaling path
 
 | Limitation | Impact | Path forward |
 | ---------- | ------ | ------------ |
-| SQLite is single-node | Cannot scale horizontally with writes | Move repositories to Postgres (schema is standard SQL); keep the same interfaces |
-| Synchronous DB API | Long analytical queries would block the event loop | Pre-aggregate stats, add indexes (done), or move heavy queries to a worker/read replica |
+| SQLite default is single-node | Cannot scale horizontally with writes on SQLite | Set `DATABASE_URL` — repositories already run unchanged on Postgres; add a managed PG + replica |
 | 15 s polling instead of push | Up to 15 s staleness on the queue board | SSE endpoint or WebSocket channel broadcasting status changes |
-| Fixed slot grid | No per-doctor schedules or time off | Add `doctor_schedules` table and generate slots from it |
-| Single admin role | No separation reception/doctor/manager | Add `role` checks in `requireAdmin` and actions (column already exists) |
-| Ephemeral filesystem on serverless | SQLite data lost on Vercel | Postgres adapter or a container host with a volume |
+| Inline notification dispatch | A slow gateway adds latency to the action (bounded by 8 s timeout) | Move `sendPendingNotifications()` to a cron/queue worker; add retry backoff |
+| Cancelled appointment still occupies its slot | A cancelled slot cannot be rebooked | Partial unique index `WHERE status NOT IN ('cancelled')` + exclude cancelled in `getBookedTimes` |
+| Queue number is per day clinic-wide | Not per doctor | Scope `MAX(queue_number)` by `doctor_id` if clinics want per-doctor numbering |
+| No automated test suite yet | Regressions caught manually | `node:test` with `DATABASE_PATH=:memory:` and `poolFactory` for Postgres; Playwright E2E |
+| No versioned migrations | Schema changes rely on idempotent DDL + one-time markers | Numbered migrations table (`schema_version`) |
+| No rate limiting / lockout | Login and booking are unthrottled | Per-IP/email counters (Redis on serverless) |
 
-## 11. Likely interview questions (short answers)
+## 13. Likely interview questions (short answers)
 
 - **Why Server Actions instead of REST API routes?** Mutations are colocated with validation and
   auth checks, typed end-to-end, no client fetch boilerplate; Server Components read data directly.
   A public REST/JSON API could be added over the same repositories if third parties needed it.
 - **How do you prevent double booking?** Pre-check for UX + `UNIQUE(doctor_id, slot_key)` for
-  correctness; both threads inside `BEGIN IMMEDIATE` transactions.
+  correctness; both threads inside a transaction (SQLite `BEGIN IMMEDIATE`, Postgres checked-out client).
 - **Why not an ORM?** For this size, hand-written SQL with prepared statements is transparent and
-  shows the data layer clearly; the repository boundary keeps it swappable.
+  shows the data layer clearly; the repository boundary keeps it swappable — and the `DbDriver`
+  interface already swaps SQLite ↔ Postgres without touching repositories.
+- **How does the same SQL run on SQLite and Postgres?** `?` placeholders rewritten to `$n` by the PG
+  driver, `RETURNING id` for insert ids, error-code normalisation, `LOWER()` instead of
+  `COLLATE NOCASE`, text timestamps supplied by `utcNow()`, and `GROUP BY` with explicit columns.
+- **How do read replicas work?** `queryAllRead`/`queryOneRead` use a second pool from
+  `DATABASE_READ_URL`; writes and read-after-write paths stay on the primary; no replica configured →
+  falls back to primary transparently.
 - **How are sessions secured?** HMAC-signed payload, timing-safe compare, expiry, HttpOnly,
   SameSite=Lax, Secure in production; server checks the session on every admin render and action.
+- **How does RBAC work?** Session carries `role` and `doctorId`; `ROLE_PERMISSIONS` maps roles to four
+  permissions; nav hides links, pages call `requirePermission`, actions re-check and doctors are
+  additionally scoped to their own rows via `scopeDoctorId`. Verified with forged requests.
+- **How do per-doctor schedules work?** `doctor_schedules(doctor_id, weekday, slots CSV)`;
+  availability and booking both validate against the doctor's slots for that weekday; the admin
+  matrix edits the schedule in a transaction; missing weekday = day off, Sunday closed for all.
+- **How do you export CSV safely?** Session + permission + doctor scope, UTF-8 BOM for Excel,
+  RFC 4180 quoting, and formula-injection prefixing for cells starting with `= + - @`.
 - **What happens on timezone differences?** Everything is computed in the clinic's timezone via
   `Intl.DateTimeFormat`; stored values are clinic wall-clock strings.
-- **How would you add SMS notifications?** Add an outbox table and a background job (or a webhook)
-  that reacts to status changes inside the same action after the transaction commits.
+- **How do SMS/WhatsApp notifications work?** Outbox table written after commit; dispatcher sends via
+  WhatsApp Cloud API or Beem SMS; without keys rows stay `queued` and can be retried from the admin
+  panel; a production system would run the retry loop as a background worker.

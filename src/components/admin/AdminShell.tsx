@@ -2,15 +2,18 @@ import Link from "next/link";
 import { AdminNav } from "@/components/admin/AdminNav";
 import { SubmitButton } from "@/components/SubmitButton";
 import { LogoutIcon, PulseIcon } from "@/components/icons";
+import { ROLE_META, type Role } from "@/lib/roles";
 import { logoutAction } from "@/server/actions/auth";
 
 export function AdminShell({
   name,
   email,
+  role,
   children,
 }: {
   name: string;
   email: string;
+  role: Role;
   children: React.ReactNode;
 }) {
   return (
@@ -30,12 +33,17 @@ export function AdminShell({
           </p>
 
           <div className="mt-6">
-            <AdminNav />
+            <AdminNav role={role} />
           </div>
         </div>
 
         <div className="border-t border-white/10 px-2 pt-4">
-          <p className="truncate text-sm font-semibold text-white">{name}</p>
+          <div className="flex items-center gap-2">
+            <p className="min-w-0 flex-1 truncate text-sm font-semibold text-white">{name}</p>
+            <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
+              {ROLE_META[role].label}
+            </span>
+          </div>
           <p className="truncate text-xs text-slate-400">{email}</p>
           <form action={logoutAction} className="mt-3">
             <SubmitButton

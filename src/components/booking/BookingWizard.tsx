@@ -51,6 +51,7 @@ export function BookingWizard({
   const [times, setTimes] = useState<Slot[]>([]);
   const [slotsState, setSlotsState] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [slotError, setSlotError] = useState("");
+  const [dayOff, setDayOff] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
 
   const [patientName, setPatientName] = useState("");
@@ -74,6 +75,7 @@ export function BookingWizard({
         if (cancelled) return;
         if (result.ok) {
           setTimes(result.times);
+          setDayOff(result.dayOff);
           setSlotsState("ready");
         } else {
           setSlotError(result.error);
@@ -293,6 +295,7 @@ export function BookingWizard({
                       setDate(item);
                       setTime("");
                       setTimes([]);
+                      setDayOff(false);
                       setSlotsState("loading");
                       setSlotError("");
                     }}
@@ -336,6 +339,10 @@ export function BookingWizard({
             ) : slotsState === "error" ? (
               <p className="mt-6 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">
                 {slotError}
+              </p>
+            ) : dayOff || times.length === 0 ? (
+              <p className="mt-6 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                Daktari hayupo kwa siku hii. Tafadhali chagua tarehe nyingine.
               </p>
             ) : (
               <div className="mt-6">

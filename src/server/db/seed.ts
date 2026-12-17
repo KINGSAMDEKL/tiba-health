@@ -1,11 +1,18 @@
-import type { DatabaseSync } from "node:sqlite";
+import {
+  DEFAULT_SCHEDULE_SLOTS,
+  WEEKDAY_VALUES,
+  type AppointmentStatus,
+} from "@/lib/constants";
 import { addDays, clinicToday, isClinicClosed } from "@/lib/dates";
 import { hashPassword } from "@/lib/password";
 import { generateReference } from "@/lib/reference";
+import { insertScheduleRow } from "./defaults";
+import type { DbDriver } from "./types";
 
-// Seeds a brand-new database with a realistic clinic: departments, doctors,
-// an admin account and a day of appointments in different states.
-// Runs only when the database is empty, so it is safe on every boot.
+// Seeds a brand-new database with a realistic clinic: departments, doctors
+// (with per-doctor weekly schedules), staff accounts and a few days of
+// appointments in different states. Runs only when the database is empty, so
+// it is safe on every boot.
 
 type SeedDoctor = { name: string; title: string; specialty: string; room: string };
 
@@ -64,7 +71,7 @@ type SeedAppointment = {
   patientName: string;
   patientPhone: string;
   reason: string;
-  status: "booked" | "checked_in" | "in_consultation" | "completed";
+  status: AppointmentStatus;
 };
 
 const APPOINTMENTS: SeedAppointment[] = [
@@ -88,73 +95,134 @@ const APPOINTMENTS: SeedAppointment[] = [
   { doctorIndex: 3, dayOffset: 2, time: "09:30", patientName: "Sarah Mushi", patientPhone: "+255 726 565 656", reason: "Ufuatiliaji wa pumu", status: "booked" },
 ];
 
-export function seedDatabase(db: DatabaseSync): void {
-  const existing = db.prepare("SELECT COUNT(*) AS count FROM departments").get() as { count: number } | undefined;
+// Seed schedules show the feature off: most doctors work the clinic default,
+// a few have a weekday off and one only works morning slots.
+type ScheduleVariation = { offDays?: number[]; slots?: readonly string[] };
+
+const SCHEDULE_VARIATIONS: Record<number, ScheduleVariation> = {
+  1: { offDays: [1] }, // Dr. Juma Mkwawa — hayupo Jumatatu
+  4: { offDays: [6] }, // Dr. Samwel Kessy — hayupo Jumamosi
+  6: { offDays: [3] }, // Dr. Daudi Mrema — hayupo Jumatano
+  9: { slots: ["09:00", "09:30", "10:00", "10:30", "11:00", "11:30"] }, // Dr. Grace Massawe — asubuhi tu
+};
+
+async function seedDoctorSchedule(tx: DbDriver, doctorId: number, doctorIndex: number): Promise<void> {
+  const variation = SCHEDULE_VARIATIONS[doctorIndex] ?? {};
+  const slots = variation.slots ?? DEFAULT_SCHEDULE_SLOTS;
+  for (const weekday of WEEKDAY_VALUES) {
+    if (variation.offDays?.includes(weekday)) continue;
+    await insertScheduleRow(tx, doctorId, weekday, slots);
+  }
+}
+
+// Demo staff accounts beyond the manager: a receptionist and a doctor login
+// linked to the first doctor in the database. Called by the seed (fresh DB)
+// and by the migration (existing DB); only inserts accounts that are missing.
+export async function ensureDemoStaff(db: DbDriver): Promise<void> {
+  const firstDoctor = await db.get<{ id: number }>("SELECT id FROM doctors ORDER BY id LIMIT 1");
+
+  const accounts = [
+    {
+      email: (process.env.RECEPTION_EMAIL || "mapokezi@tiba.health").toLowerCase(),
+      name: process.env.RECEPTION_NAME || "Zawadi Mrema",
+      password: process.env.RECEPTION_PASSWORD || "Mapokezi@2026",
+      role: "reception",
+      doctorId: null as number | null,
+    },
+    {
+      email: (process.env.DOCTOR_EMAIL || "daktari@tiba.health").toLowerCase(),
+      name: process.env.DOCTOR_NAME || (firstDoctor ? "Amina Hassan" : "Daktari Tiba"),
+      password: process.env.DOCTOR_PASSWORD || "Daktari@2026",
+      role: "doctor",
+      doctorId: firstDoctor?.id ?? null,
+    },
+  ];
+
+  for (const account of accounts) {
+    if (account.role === "doctor" && account.doctorId === null) continue;
+    const existing = await db.get<{ id: number }>("SELECT id FROM admin_users WHERE email = ?", [
+      account.email,
+    ]);
+    if (existing) continue;
+    await db.run(
+      "INSERT INTO admin_users (email, name, password_hash, role, doctor_id) VALUES (?, ?, ?, ?, ?)",
+      [account.email, account.name, hashPassword(account.password), account.role, account.doctorId],
+    );
+  }
+}
+
+export async function seedDatabase(db: DbDriver): Promise<void> {
+  const existing = await db.get<{ count: number }>("SELECT COUNT(*) AS count FROM departments");
   if (existing && Number(existing.count) > 0) return;
 
   const today = clinicToday();
 
-  const insertIdara = db.prepare(
-    "INSERT INTO departments (name, slug, description) VALUES (?, ?, ?)",
-  );
-  const insertDoctor = db.prepare(
-    "INSERT INTO doctors (name, title, specialty, department_id, room) VALUES (?, ?, ?, ?, ?)",
-  );
+  await db.transaction(async (tx) => {
+    const doctorIds: number[] = [];
 
-  const doctorIds: number[] = [];
-
-  for (const dept of DEPARTMENTS) {
-    const deptResult = insertIdara.run(dept.name, dept.slug, dept.description);
-    const deptId = Number(deptResult.lastInsertRowid);
-    for (const doctor of dept.doctors) {
-      const docResult = insertDoctor.run(doctor.name, doctor.title, doctor.specialty, deptId, doctor.room);
-      doctorIds.push(Number(docResult.lastInsertRowid));
+    for (const dept of DEPARTMENTS) {
+      const deptResult = await tx.run(
+        "INSERT INTO departments (name, slug, description) VALUES (?, ?, ?)",
+        [dept.name, dept.slug, dept.description],
+      );
+      const deptId = deptResult.lastInsertId;
+      for (const doctor of dept.doctors) {
+        const docResult = await tx.run(
+          "INSERT INTO doctors (name, title, specialty, department_id, room) VALUES (?, ?, ?, ?, ?)",
+          [doctor.name, doctor.title, doctor.specialty, deptId, doctor.room],
+        );
+        doctorIds.push(docResult.lastInsertId);
+        await seedDoctorSchedule(tx, docResult.lastInsertId, doctorIds.length - 1);
+      }
     }
-  }
 
-  // Admin account (credentials come from environment variables).
-  const adminEmail = (process.env.ADMIN_EMAIL || "admin@tiba.health").toLowerCase();
-  const adminPassword = process.env.ADMIN_PASSWORD || "Tiba@2026";
-  const adminName = process.env.ADMIN_NAME || "Amani Kileo";
-  if (!process.env.ADMIN_PASSWORD) {
-    console.warn("[tiba] ADMIN_PASSWORD is not set — seeded the default demo password. Set it in production.");
-  }
-  db.prepare("INSERT INTO admin_users (email, name, password_hash) VALUES (?, ?, ?)").run(
-    adminEmail,
-    adminName,
-    hashPassword(adminPassword),
-  );
-
-  // Appointments — queue numbers are sequential per day across the clinic.
-  const insertAppointment = db.prepare(
-    `INSERT INTO appointments
-      (reference, patient_name, patient_phone, reason, doctor_id, scheduled_at, slot_key, queue_number, queue_date, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
-  );
-
-  const queueByDate = new Map<string, number>();
-
-  for (const appt of APPOINTMENTS) {
-    let date = addDays(today, appt.dayOffset);
-    if (isClinicClosed(date)) date = addDays(date, 1); // skip Sundays
-
-    const nextQueue = (queueByDate.get(date) ?? 0) + 1;
-    queueByDate.set(date, nextQueue);
-
-    const scheduledAt = `${date}T${appt.time}:00`;
-    const slot = `${date}T${appt.time}`;
-
-    insertAppointment.run(
-      generateReference(),
-      appt.patientName,
-      appt.patientPhone,
-      appt.reason,
-      doctorIds[appt.doctorIndex],
-      scheduledAt,
-      slot,
-      nextQueue,
-      date,
-      appt.status,
+    // Manager account (credentials come from environment variables).
+    const adminEmail = (process.env.ADMIN_EMAIL || "admin@tiba.health").toLowerCase();
+    const adminPassword = process.env.ADMIN_PASSWORD || "Tiba@2026";
+    const adminName = process.env.ADMIN_NAME || "Amani Kileo";
+    if (!process.env.ADMIN_PASSWORD) {
+      console.warn(
+        "[tiba] ADMIN_PASSWORD is not set — seeded the default demo password. Set it in production.",
+      );
+    }
+    await tx.run(
+      "INSERT INTO admin_users (email, name, password_hash, role) VALUES (?, ?, ?, 'manager')",
+      [adminEmail, adminName, hashPassword(adminPassword)],
     );
-  }
+
+    // Demo reception + doctor logins.
+    await ensureDemoStaff(tx);
+
+    // Appointments — queue numbers are sequential per day across the clinic.
+    const queueByDate = new Map<string, number>();
+
+    for (const appt of APPOINTMENTS) {
+      let date = addDays(today, appt.dayOffset);
+      if (isClinicClosed(date)) date = addDays(date, 1); // skip Sundays
+
+      const nextQueue = (queueByDate.get(date) ?? 0) + 1;
+      queueByDate.set(date, nextQueue);
+
+      const scheduledAt = `${date}T${appt.time}:00`;
+      const slot = `${date}T${appt.time}`;
+
+      await tx.run(
+        `INSERT INTO appointments
+          (reference, patient_name, patient_phone, reason, doctor_id, scheduled_at, slot_key, queue_number, queue_date, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          generateReference(),
+          appt.patientName,
+          appt.patientPhone,
+          appt.reason,
+          doctorIds[appt.doctorIndex],
+          scheduledAt,
+          slot,
+          nextQueue,
+          date,
+          appt.status,
+        ],
+      );
+    }
+  });
 }

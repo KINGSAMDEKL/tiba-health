@@ -1,6 +1,6 @@
 import { SubmitButton } from "@/components/SubmitButton";
 import { PlusIcon } from "@/components/icons";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import {
   btnSmall,
   btnSmallDanger,
@@ -24,10 +24,10 @@ type IdarasPageProps = {
 };
 
 export default async function AdminIdarasPage({ searchParams }: IdarasPageProps) {
-  await requireAdmin();
+  await requirePermission("staff:manage");
   const { notice, error } = await searchParams;
 
-  const departments = listIdarasWithCounts(true);
+  const departments = await listIdarasWithCounts(true);
   const activeCount = departments.filter((department) => department.is_active).length;
 
   return (

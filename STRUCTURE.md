@@ -7,11 +7,12 @@ extend the app the same way it was built.
 
 ```
 tiba/
-├─ .env                       # Local secrets + seeded admin credentials (git-ignored)
-├─ .env.example               # Template for environment variables
+├─ .env                       # Local secrets + seeded staff credentials (git-ignored)
+├─ .env.example               # Template: DATABASE_PATH / DATABASE_URL / DATABASE_READ_URL,
+│                             #   AUTH_SECRET, ADMIN_*/RECEPTION_*/DOCTOR_*, WhatsApp/SMS keys
 ├─ .dockerignore              # Keeps node_modules/.env/data out of the Docker build context
 ├─ Dockerfile                 # Multi-stage build → minimal standalone Node runtime
-├─ next.config.ts             # output: "standalone", Tailwind Turbopack loader
+├─ next.config.ts             # output: "standalone", transpilePackages: ["pg"], Tailwind loader
 ├─ eslint.config.mjs          # Next core-web-vitals + TypeScript rules
 ├─ tsconfig.json              # Strict TS, "@/*" → "./src/*"
 ├─ package.json               # Scripts: dev, build, start, lint, db:reset
@@ -19,6 +20,7 @@ tiba/
 ├─ PRODUCT.md                 # Product thinking: users, journeys, rules, roadmap
 ├─ TECH.md                    # Technical design and trade-offs
 ├─ STRUCTURE.md               # This file
+├─ CHEATSHEET.md              # One-page interview cheat sheet
 ├─ docs/
 │  └─ screenshots/            # Screenshots referenced from README
 ├─ data/                      # SQLite database (auto-created, git-ignored)
@@ -38,14 +40,18 @@ tiba/
    │  ├─ admin/
    │  │  ├─ login/page.tsx    # Public sign-in screen (redirects if already signed in)
    │  │  └─ (panel)/          # Route group — everything inside requires a session
-   │  │     ├─ layout.tsx     # requireAdmin() + <AdminShell>
-   │  │     ├─ page.tsx       # Dashboard: KPIs, today's queue, department breakdown
-   │  │     ├─ appointments/page.tsx  # Filters + status transition buttons
-   │  │     ├─ queue/page.tsx         # Live board: call next, waiting, expected
-   │  │     ├─ doctors/page.tsx       # CRUD (add form, details edit, toggle, delete)
-   │  │     └─ departments/page.tsx   # CRUD (same pattern)
+   │  │     ├─ layout.tsx     # requireAdmin() + <AdminShell role=…>
+   │  │     ├─ page.tsx       # Dashboard: KPIs, today's queue, department breakdown (scoped)
+   │  │     ├─ appointments/page.tsx  # Filters, pagination, CSV link, transition buttons
+   │  │     ├─ queue/page.tsx         # Live board: call next, waiting, expected (doctor-scoped)
+   │  │     ├─ doctors/page.tsx       # CRUD + per-doctor weekly schedule matrix (manager)
+   │  │     ├─ departments/page.tsx   # CRUD (manager)
+   │  │     └─ notifications/page.tsx # Ujumbe outbox: gateway status, list, retry (reception+)
    │  └─ api/
-   │     └─ health/route.ts   # GET /api/health liveness probe
+   │     ├─ health/route.ts   # GET /api/health — SELECT 1 + active dialect
+   │     └─ admin/
+   │        └─ appointments/
+   │           └─ export/route.ts  # GET CSV export (auth + permission + doctor scope)
    ├─ components/             # UI LAYER — no SQL, no business rules
    │  ├─ icons.tsx            # Inline stroke icon set
    │  ├─ StatusPill.tsx       # Status badge driven by STATUS_META
@@ -53,70 +59,88 @@ tiba/
    │  ├─ AutoRefresh.tsx      # "use client" — router.refresh() every 15 s
    │  ├─ TrackForm.tsx        # "use client" — reference → /appointments/<ref>
    │  ├─ booking/
-   │  │  └─ BookingWizard.tsx # "use client" — 4-step state machine + slot fetching
+   │  │  └─ BookingWizard.tsx # "use client" — 4-step state machine, slots, day-off message
    │  ├─ admin/
-   │  │  ├─ AdminShell.tsx    # Sidebar layout + sign-out form
-   │  │  ├─ AdminNav.tsx      # "use client" — active link highlight
+   │  │  ├─ AdminShell.tsx    # Sidebar layout + role badge + sign-out form
+   │  │  ├─ AdminNav.tsx      # "use client" — active link + permission-filtered items
    │  │  └─ LoginForm.tsx     # "use client" — useActionState(loginAction)
    │  └─ site/
    │     ├─ SiteHeader.tsx    # Public header + track box + CTA
    │     └─ SiteFooter.tsx    # Public footer
    ├─ lib/                    # CORE HELPERS — framework-light, no React
-   │  ├─ constants.ts         # Statuses, ALLOWED_TRANSITIONS, slot grid, timezone, labels
-   │  ├─ dates.ts             # clinicToday(), bookableDates(), isSlotInPast(), formatters
-   │  ├─ validation.ts        # validatePatient / validateDoctor / validateDepartment
+   │  ├─ constants.ts         # Statuses, ALLOWED_TRANSITIONS, SLOT_TIMES, WEEKDAYS, labels
+   │  ├─ dates.ts             # clinicToday(), bookableDates(), weekdayOf(), isSlotInPast(), utcNow()
+   │  ├─ roles.ts             # Role type, ROLE_META, PERMISSIONS, ROLE_PERMISSIONS, hasPermission
+   │  ├─ validation.ts        # validatePatient / validateDoctor / validateIdara
    │  ├─ password.ts          # scrypt hash + verify
-   │  ├─ auth.ts              # Session sign/verify, cookie helpers, requireAdmin()
+   │  ├─ auth.ts              # Session sign/verify, cookie helpers, requireAdmin(),
+   │  │                       #   requirePermission(), requireRole(), scopeDoctorId()
+   │  ├─ csv.ts               # csvCell (injection guard + RFC 4180) and toCsv (BOM + CRLF)
+   │  ├─ notifications.ts     # Channels, status messages, phone normalisation, labels
    │  ├─ reference.ts         # "TB-XXXXXX" generator
    │  └─ ui.ts                # Shared Tailwind class recipes (buttons, inputs, cards)
    └─ server/                 # SERVER-ONLY LAYERS
       ├─ db/
-      │  ├─ schema.ts         # SQL DDL (STRICT tables, constraints, indexes)
-      │  ├─ connection.ts     # getDb() singleton + transaction() helper
-      │  └─ seed.ts           # Idempotent demo data (departments, doctors, admin, appointments)
+      │  ├─ types.ts          # DbDriver interface (get/all/run/exec/transaction/close)
+      │  ├─ sqlite.ts         # SqliteDriver — node:sqlite, WAL, BEGIN IMMEDIATE, tx lock
+      │  ├─ postgres.ts       # PostgresDriver — pg Pool, ?→$n, RETURNING id, error mapping
+      │  ├─ schema.ts         # SCHEMA_SQL (SQLite STRICT) + PG_SCHEMA_SQL (Postgres)
+      │  ├─ defaults.ts       # Default schedule insertion helpers
+      │  ├─ connection.ts     # Lazy init, engine selection, primary/read pools, query API
+      │  ├─ seed.ts           # Idempotent demo data (departments, doctors, schedules, staff, appts)
+      │  └─ migrate.ts        # In-place upgrades (doctor_id column, role rename, schedule backfill)
       ├─ repositories/        # DATA ACCESS — the only files that write SQL
-      │  ├─ adminUsers.ts     # findByEmail
+      │  ├─ adminUsers.ts     # findByEmail (returns role + doctor_id)
       │  ├─ departments.ts    # list/get/create/update/toggle/delete + guards
       │  ├─ doctors.ts        # list/get/create/update/toggle/delete + guards
-      │  └─ appointments.ts   # booking transaction, queries, stats, transitions, queue
+      │  ├─ schedules.ts      # normalizeSlots, getDoctorSchedule, getDoctorSlotsForDate, replace
+      │  ├─ appointments.ts   # booking tx, paginated list, CSV list, stats, transitions, queue
+      │  └─ notifications.ts  # outbox create/list/get/setResult/pending ids
+      ├─ notifications/
+      │  └─ dispatch.ts       # WhatsApp Cloud API / Beem SMS, gatewayStatus, notifyAppointment
       └─ actions/             # MUTATIONS — "use server" entry points
-         ├─ auth.ts           # loginAction, logoutAction
-         ├─ booking.ts        # getAvailabilityAction, createBookingAction
-         ├─ appointments.ts   # updateStatusAction, callNextAction
-         ├─ doctors.ts        # create/update/toggle/delete + redirect notices
-         └─ departments.ts    # create/update/toggle/delete + redirect notices
+         ├─ auth.ts           # loginAction, logoutAction (session carries role + doctorId)
+         ├─ booking.ts        # getAvailabilityAction (schedule-aware), createBookingAction
+         ├─ appointments.ts   # updateStatusAction, callNextAction (permission + doctor scope)
+         ├─ doctors.ts        # CRUD + updateDoctorScheduleAction (manager only)
+         ├─ departments.ts    # create/update/toggle/delete + redirect notices (manager only)
+         └─ notifications.ts  # retryNotificationAction, sendPendingAction
 ```
 
 ## 2. Layer rules
 
 ```
-app/ (routes) ──► server/actions/ ──► server/repositories/ ──► server/db/connection ──► SQLite
-     │                                        ▲
-     └──────────────► server/repositories/ ───┘
+app/ (routes) ──► server/actions/ ──► server/repositories/ ──► server/db/connection ──► DbDriver
+     │                                        ▲                    ├─ SqliteDriver → data/tiba.db
+     └──────────────► server/repositories/ ───┘                    └─ PostgresDriver → PG (+ read pool)
 components/ (UI) ──► lib/ (types, constants, formatting)  +  calls server actions
-lib/ (auth, dates, validation) is used by actions/repositories; it never imports SQL except auth? (no)
+lib/ (auth, dates, roles, validation) is used by actions/repositories; it never contains SQL
 ```
 
 1. **Routes (`src/app`) are thin.** They fetch through repositories (or render a client wizard),
-   check `searchParams`/`params`, call `requireAdmin()` where needed and compose components.
-   No SQL, no business rules beyond presentation.
+   check `searchParams`/`params`, call `requireAdmin()` / `requirePermission(...)` where needed and
+   compose components. No SQL, no business rules beyond presentation.
 2. **Components never import repositories or SQL.** Server components in `app/` pass plain data
-   down; client components call Server Actions only.
-3. **Only repositories contain SQL.** Every statement is a prepared statement with bound
-   parameters. Multi-step writes use the `transaction()` helper.
-4. **Actions own orchestration**: they authenticate, validate (`lib/validation.ts`), call one or
-   more repositories, decide the UI response (`{ ok, error }` or redirect), and `revalidatePath`.
+   down; client components call Server Actions only. `AdminNav` only *reads* `ROLE_PERMISSIONS`
+   from `lib/roles.ts` to hide links — the server still enforces every permission.
+3. **Only repositories contain SQL.** Every statement is a prepared statement with `?` bound
+   parameters (the Postgres driver rewrites them to `$n`). Multi-step writes use `transaction()`.
+   Repositories never import `node:sqlite` or `pg` directly — only `server/db/connection`.
+4. **Actions own orchestration**: they authenticate (`requirePermission`), validate
+   (`lib/validation.ts`), call one or more repositories, decide the UI response (`{ ok, error }` or
+   redirect), trigger notifications, and `revalidatePath`.
 5. **`lib/` knows nothing about HTTP or React** (except `auth.ts`, which reads `next/headers`
    cookies by design; and `dates.ts`, which is client-safe and also imported by the wizard).
 6. **Constants are the single source of truth**: adding a status means editing `constants.ts`
-   (type, label/pill, transitions) and the corresponding SQL `CHECK` constraint.
+   (type, label/pill, transitions) and the corresponding SQL `CHECK` constraint. Permissions live
+   only in `lib/roles.ts`.
 
 ### Dependency direction
 
 - `app` → `server/*`, `lib`, `components`
-- `server/actions` → `server/repositories`, `lib`
+- `server/actions` → `server/repositories`, `server/notifications`, `lib`
 - `server/repositories` → `server/db`, `lib/constants`, `lib/dates`
-- `server/db` → `node:sqlite`, `lib/*`
+- `server/db` → `node:sqlite`, `pg` (lazy), `lib/*`
 - `components` → `lib`, `server/actions` (client calls), other components
 
 There are no cycles: `app` is the only layer that knows about all the others.
@@ -124,36 +148,58 @@ There are no cycles: `app` is the only layer that knows about all the others.
 ## 3. Naming and conventions
 
 - **Files**: `kebab-case` for routes (`admin/login/page.tsx`), `PascalCase` for components.
-- **Repositories**: verb-first function names (`listAppointments`, `createAppointment`,
-  `updateAppointmentStatus`, `statsForDate`, `takeNextWaiting`).
-- **Actions**: suffix `Action` (`loginAction`, `createBookingAction`, `updateStatusAction`) — makes
-  the boundary obvious in imports and stack traces.
+- **Repositories**: verb-first function names (`listAppointmentsPage`, `createAppointment`,
+  `updateAppointmentStatus`, `statsForDate`, `takeNextWaiting`, `getDoctorSlotsForDate`).
+- **Actions**: suffix `Action` (`loginAction`, `createBookingAction`, `updateStatusAction`,
+  `updateDoctorScheduleAction`) — makes the boundary obvious in imports and stack traces.
 - **Types**: `Row`-style plain objects matching SQL aliases (`AppointmentDetail`), domain unions
-  from `constants.ts` (`AppointmentStatus`).
-- **Server actions always re-validate**: never trust `FormData` or client payloads.
+  from `constants.ts` (`AppointmentStatus`) and `roles.ts` (`Role`, `Permission`).
+- **Server actions always re-validate and re-authorise**: never trust `FormData` or client payloads.
 - **Errors for expected flows** are return values; unexpected exceptions are logged with `[tiba]`.
 - **Dynamic rendering**: any page touching the DB exports `dynamic = "force-dynamic"` so demo data
   changes are visible immediately (no stale static snapshot).
+- **Doctor scoping**: any query that must be limited for the `doctor` role takes an optional
+  `doctorId` produced by `scopeDoctorId(session)` (`undefined` for manager/reception, the doctor's
+  id — or `-1` if unlinked — for doctors).
 
 ## 4. Database lifecycle
 
-1. `getDb()` runs lazily on first use (never at import time).
-2. Opens `DATABASE_PATH` (default `data/tiba.db`), creates the folder if needed.
-3. Sets `PRAGMA journal_mode = WAL`, `foreign_keys = ON`, `busy_timeout = 5000`.
-4. Executes `SCHEMA_SQL` — every statement is `CREATE TABLE/INDEX IF NOT EXISTS`, so it is
-   idempotent and doubles as the migration for this project.
-5. `seedDatabase()` checks `COUNT(*) FROM departments`; if zero, inserts 5 departments, 10 doctors,
-   1 admin (from env, scrypt-hashed) and 15 appointments around today.
-6. The connection is cached on `globalThis` so Next.js dev hot reloads reuse it.
-7. `npm run db:reset` deletes `data/`; the next request recreates and reseeds.
+1. The first repository call awaits `dbState()` in `server/db/connection.ts`; the initialised
+   promise is cached on `globalThis.__tibaDb` so dev hot reloads reuse the same driver, and cleared
+   on failure so the next request retries.
+2. `createPrimary()` picks the engine:
+   - `DATABASE_URL` set → `new PostgresDriver(url, { max: DB_POOL_MAX })` (pool default 5).
+   - otherwise → `new SqliteDriver(DATABASE_PATH || "data/tiba.db")`; creates the folder if needed;
+     `:memory:` is supported for tests. SQLite sets `WAL`, `foreign_keys = ON`, `busy_timeout = 5000`.
+3. `createReadReplica()` adds a second `PostgresDriver` pool when `DATABASE_READ_URL` is set and
+   the primary is Postgres; otherwise the read pool is the primary. Reporting queries call
+   `queryAllRead` / `queryOneRead`; everything else uses `queryOne` / `queryAll` / `execute`.
+4. `primary.exec(...)` applies the schema: `SCHEMA_SQL` (SQLite `STRICT` tables) or `PG_SCHEMA_SQL`
+   (Postgres `SERIAL` ids, named unique constraints). Every statement is `CREATE … IF NOT EXISTS`,
+   so it is idempotent.
+5. `seedDatabase()` checks `COUNT(*) FROM departments`; if zero it inserts 5 departments, 10 doctors
+   with varied weekly schedules, 15 appointments around today, then `ensureDemoStaff()` creates the
+   three demo accounts from env (`ADMIN_*` manager, `RECEPTION_*` reception, `DOCTOR_*` doctor linked
+   to the first doctor) with scrypt-hashed passwords.
+6. `migrateDatabase()` upgrades databases created by earlier versions: adds `admin_users.doctor_id`
+   when missing (SQLite), maps the legacy `admin` role to `manager`, and backfills default
+   schedules once (marker `schedules_backfilled_v1` in `schema_meta`).
+7. `npm run db:reset` deletes `data/`; the next request recreates and reseeds with the demo
+   schedule variations.
+
+**Driver translation (Postgres):** `?` placeholders are rewritten to `$1..$n` with a quote-aware
+scanner; plain `INSERT`s get `RETURNING id` appended so both engines return `lastInsertId`; PG error
+codes are mapped to SQLite-style messages (`23505` → `UNIQUE constraint failed: table.column`) so
+repository error handling is identical; transactions check out a dedicated pool client.
 
 ## 5. Walkthrough: adding a feature the same way
 
 **Example: add a "notes" field to appointments.**
 
-1. **Schema** (`server/db/schema.ts`): add `notes TEXT NOT NULL DEFAULT ''` to `appointments`.
-   For an existing DB file, delete `data/` (`npm run db:reset`). A real project would use numbered
-   migration files; this repo keeps the schema idempotent and versions it in git.
+1. **Schema** (`server/db/schema.ts`): add `notes TEXT NOT NULL DEFAULT ''` to `appointments` in
+   **both** `SCHEMA_SQL` and `PG_SCHEMA_SQL`. For an existing DB file, delete `data/`
+   (`npm run db:reset`). A real project would use numbered migration files; this repo keeps the
+   schema idempotent, versions it in git, and uses `migrate.ts` + `schema_meta` for in-place upgrades.
 2. **Type** (`server/repositories/appointments.ts`): add `notes: string` to `AppointmentDetail`,
    add `a.notes` to `DETAIL_SELECT`, add `notes` to `CreateAppointmentInput` and the INSERT.
 3. **Validation** (`lib/validation.ts`): extend `validatePatient` or add a parser; limit length.
@@ -167,13 +213,14 @@ No other layer needs to change — that is the benefit of the boundaries above.
 
 1. Create `src/app/admin/(panel)/reports/page.tsx`.
 2. It is automatically wrapped by `(panel)/layout.tsx` → `requireAdmin()` + `AdminShell`.
-3. Export `dynamic = "force-dynamic"`, query via a repository, render with shared `ui.ts` classes.
-4. Add an entry to `NAV_ITEMS` in `components/admin/AdminNav.tsx`.
+3. Call `await requirePermission("…")` at the top if the page is role-restricted.
+4. Export `dynamic = "force-dynamic"`, query via a repository, render with shared `ui.ts` classes.
+5. Add an entry (with its `permission`) to `NAV_ITEMS` in `components/admin/AdminNav.tsx`.
 
 **Example: add a new status transition.**
 
 1. Update `ALLOWED_TRANSITIONS` (and `STATUS_META` if it is a new status) in `lib/constants.ts`.
-2. Update the `CHECK` constraint in `server/db/schema.ts` if a new status was added.
+2. Update the `CHECK` constraint in both schemas in `server/db/schema.ts`.
 3. `updateAppointmentStatus()` and every transition UI pick up the change automatically.
 
 ## 6. Where to look first
@@ -181,8 +228,12 @@ No other layer needs to change — that is the benefit of the boundaries above.
 | I want to understand… | Open |
 | --------------------- | ---- |
 | The domain rules | `src/lib/constants.ts` |
+| Roles and permissions | `src/lib/roles.ts`, `src/lib/auth.ts` |
 | How booking works end to end | `src/components/booking/BookingWizard.tsx` → `src/server/actions/booking.ts` → `createAppointment` in `src/server/repositories/appointments.ts` |
+| Per-doctor schedules | `src/server/repositories/schedules.ts`, the matrix in `src/app/admin/(panel)/doctors/page.tsx` |
 | How the queue board works | `src/app/admin/(panel)/queue/page.tsx` and `takeNextWaiting()` |
+| Pagination and CSV export | `listAppointmentsPage()` in `appointments.ts`, `src/app/api/admin/appointments/export/route.ts`, `src/lib/csv.ts` |
+| Notifications | `src/server/notifications/dispatch.ts`, `src/server/repositories/notifications.ts` |
 | How auth works | `src/lib/password.ts`, `src/lib/auth.ts`, `src/server/actions/auth.ts` |
-| The database | `src/server/db/schema.ts`, `connection.ts`, `seed.ts` |
+| The database and engines | `src/server/db/connection.ts`, `sqlite.ts`, `postgres.ts`, `schema.ts`, `seed.ts`, `migrate.ts` |
 | Visual language | `src/lib/ui.ts` and any page under `src/app/` |

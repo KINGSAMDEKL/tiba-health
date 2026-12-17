@@ -7,11 +7,14 @@ For the long-form docs see [README.md](README.md) · [TECH.md](TECH.md) · [STRU
 
 ## 1. The 60-second pitch
 
-> "Tiba Health is a clinic appointments and live-queue platform, Kiswahili-first for Tanzania. Patients book a consultation without an account, get a reference like `TB-7KQ4ZP` and a queue number, then track their live position. Staff sign in to an admin panel to check patients in, call the next patient, manage the queue, and CRUD doctors and departments. It is Next.js 16 App Router with Server Components and Server Actions, SQLite via Node's built-in `node:sqlite`, scrypt password hashing, and an HMAC-signed session cookie — zero external runtime services, zero ORM, one `npm install` to run."
+> "Tiba Health is a clinic appointments and live-queue platform, Kiswahili-first for Tanzania. Patients book a consultation without an account, get a reference like `TB-7KQ4ZP` and a queue number, then track their live position. Staff sign in with role-based access — manager, reception or doctor — to check patients in, call the next patient, manage the queue, edit per-doctor weekly schedules, review paginated appointment history with CSV export, and CRUD doctors and departments. Every booking and status change queues a WhatsApp/SMS message in an outbox. It is Next.js 16 App Router with Server Components and Server Actions, runs on SQLite via Node's built-in `node:sqlite` out of the box, and switches to PostgreSQL with optional read replicas by setting `DATABASE_URL` — same SQL, one `DbDriver` interface. Zero ORM, scrypt password hashing, HMAC-signed session cookie, one `npm install` to run."
 
-**Numbers to remember:** 5 departments · 10 doctors · 10 slots/day (09:00–11:30, 14:00–15:30; lunch 12:00–14:00) · booking window 14 days · closed Sundays · 16 seeded appointments · reference `TB-` + 6 chars · session 12 h · queue refresh every 15 s · SQLite 4 tables.
+**Numbers to remember:** 5 departments · 10 doctors · 10 slot times/day max (09:00–11:30, 14:00–15:30; lunch 12:00–14:00) · per-doctor weekday schedules (Mon–Sat; Sunday closed) · booking window 14 days · 15 seeded appointments · 3 staff roles · 4 permissions · 7 tables · reference `TB-` + 6 chars · session 12 h · queue refresh every 15 s · CSV export cap 5000 rows · page size 10.
 
-**Demo login:** `admin@tiba.health` / `Tiba@2026`
+**Demo logins:**
+- Manager: `admin@tiba.health` / `Tiba@2026` (everything)
+- Reception: `mapokezi@tiba.health` / `Mapokezi@2026` (appointments, queue, notifications)
+- Doctor: `daktari@tiba.health` / `Daktari@2026` (own appointments + own queue only)
 
 ---
 
@@ -25,15 +28,17 @@ npm run dev -- -p 3200
 | URL | What |
 |---|---|
 | http://localhost:3200 | Landing page (live queue card, departments, doctors) |
-| http://localhost:3200/book | Booking wizard (4 steps) |
+| http://localhost:3200/book | Booking wizard (4 steps, schedule-aware slots) |
 | http://localhost:3200/appointments/TB-XXXXXX | Patient ticket / live tracking |
-| http://localhost:3200/admin/login | Staff login |
-| http://localhost:3200/admin | Dashboard (KPIs, today's breakdown) |
-| http://localhost:3200/admin/appointments | Search / filter / status updates |
+| http://localhost:3200/admin/login | Staff login (3 demo roles) |
+| http://localhost:3200/admin | Dashboard (KPIs, today's breakdown — scoped for doctors) |
+| http://localhost:3200/admin/appointments | Search / filter / pagination / CSV export / status updates |
 | http://localhost:3200/admin/queue | Live queue board ("Ita mgonjwa anayefuata") |
-| http://localhost:3200/admin/doctors | Doctors CRUD |
-| http://localhost:3200/admin/departments | Departments CRUD |
-| http://localhost:3200/api/health | `{ status: "ok", database: "ok" }` |
+| http://localhost:3200/admin/doctors | Doctors CRUD + weekly schedule matrix (manager) |
+| http://localhost:3200/admin/departments | Departments CRUD (manager) |
+| http://localhost:3200/admin/notifications | Ujumbe outbox: gateway status, retry queued/failed |
+| http://localhost:3200/api/admin/appointments/export?date= | CSV export (requires session) |
+| http://localhost:3200/api/health | `{ status: "ok", database: "ok", dialect: "sqlite" }` |
 
 Useful commands:
 
@@ -44,9 +49,9 @@ npm run build           # must stay green
 npm start
 ```
 
-> Seeded appointments are relative to "today". Run `npm run db:reset` right before the demo and restart the server.
+> Seeded appointments are relative to "today". Run `npm run db:reset` right before the demo and restart the server. The reset also restores the demo schedule variations (doctor 2 off Monday, 5 off Saturday, 7 off Wednesday, 10 mornings only).
 
-**Demo order (2 minutes):** `/` live queue card → `/book` pick Idara → Daktari → Tarehe → muda → details → ticket → `/admin/login` → `/admin` → `/admin/queue` (Sajili → Anza uchunguzi → Kamilisha) → refresh ticket.
+**Demo order (2 minutes):** `/` live queue card → `/book` pick Idara → Daktari → Tarehe (try a day off) → muda → details → ticket → `/admin/login` → `/admin` → `/admin/queue` (Sajili → Anza uchunguzi → Kamilisha) → refresh ticket → `/admin/notifications` shows the queued messages → `/admin/appointments` page 2 + "Pakua CSV" → `/admin/doctors` open "Ratiba ya wiki".
 
 ---
 
@@ -54,19 +59,20 @@ npm start
 
 | Route | File | Type | Notes |
 |---|---|---|---|
-| `/` | `src/app/page.tsx` | Server Component, dynamic | Posts, stats & live queue straight from repositories |
+| `/` | `src/app/page.tsx` | Server Component, dynamic | Stats, departments, doctors & live queue straight from repositories |
 | `/book` | `src/app/book/page.tsx` | Server Component, dynamic | Loads departments/doctors/dates, passes to client wizard |
 | `/appointments/[reference]` | `src/app/appointments/[reference]/page.tsx` | Server Component, dynamic | Ticket, timeline, queue position, `AutoRefresh` when active today |
-| `/admin/login` | `src/app/admin/login/page.tsx` | Server Component, dynamic | Redirects to `/admin` if already signed in |
-| `/admin` | `src/app/admin/(panel)/page.tsx` | Server Component, dynamic | Dashboard KPIs |
-| `/admin/appointments` | `src/app/admin/(panel)/appointments/page.tsx` | Server Component, dynamic | Filters + status transition forms |
-| `/admin/queue` | `src/app/admin/(panel)/queue/page.tsx` | Server Component, dynamic | Check-in, call next, complete |
-| `/admin/doctors` | `src/app/admin/(panel)/doctors/page.tsx` | Server Component, dynamic | Create/edit/activate/delete |
-| `/admin/departments` | `src/app/admin/(panel)/departments/page.tsx` | Server Component, dynamic | Create/edit/activate/delete |
-| `/api/health` | `src/app/api/health/route.ts` | Route Handler | Liveness + `SELECT 1` |
+| `/admin/login` | `src/app/admin/login/page.tsx` | Server Component, dynamic | Redirects to `/admin` if already signed in; lists demo roles |
+| `/admin` | `src/app/admin/(panel)/page.tsx` | Server Component, dynamic | Dashboard KPIs (doctor-scoped) |
+| `/admin/appointments` | `src/app/admin/(panel)/appointments/page.tsx` | Server Component, dynamic | Filters + pagination (10/page) + CSV link + transition forms |
+| `/admin/queue` | `src/app/admin/(panel)/queue/page.tsx` | Server Component, dynamic | Check-in, call next, complete; doctors locked to own queue |
+| `/admin/doctors` | `src/app/admin/(panel)/doctors/page.tsx` | Server Component, dynamic | CRUD + weekly schedule matrix (`staff:manage`) |
+| `/admin/departments` | `src/app/admin/(panel)/departments/page.tsx` | Server Component, dynamic | CRUD (`staff:manage`) |
+| `/admin/notifications` | `src/app/admin/(panel)/notifications/page.tsx` | Server Component, dynamic | Outbox list, gateway status, retry (`notifications:manage`) |
+| `/api/admin/appointments/export` | `src/app/api/admin/appointments/export/route.ts` | Route Handler | CSV download; 401 without session; doctor-scoped |
+| `/api/health` | `src/app/api/health/route.ts` | Route Handler | Liveness + `SELECT 1` + active dialect |
 | 404 | `src/app/not-found.tsx` | Server Component | Swahili 404 |
-| `(panel)/layout.tsx` | guarded layout | Server Component | Calls `requireAdmin()` + renders `AdminShell` |
-| root `layout.tsx` | fonts, metadata, `<html lang="sw">` | Server Component | Shared shell |
+| `(panel)/layout.tsx` | guarded layout | Server Component | `requireAdmin()` + `<AdminShell role=…>` |
 
 Folder roles:
 
@@ -74,50 +80,59 @@ Folder roles:
 src/
   app/          routes ONLY — thin: fetch data, compose components, export metadata
   components/   UI — client components only where state/events are needed
-  lib/          constants, dates, validation, password, reference, auth, ui class recipes
+  lib/          constants, dates, roles, validation, password, reference, csv, notifications, auth, ui
   server/
-    db/         connection.ts (singleton, pragmas, transaction) · schema.ts · seed.ts
-    repositories/  ONLY place with SQL (prepared statements)
+    db/         connection.ts (engine selection, primary/read pools, tx) · types.ts ·
+                sqlite.ts · postgres.ts · schema.ts · defaults.ts · seed.ts · migrate.ts
+    repositories/  ONLY place with SQL (prepared statements, `?` params)
+    notifications/ outbox dispatch (WhatsApp Cloud API / Beem SMS)
     actions/    "use server" mutations: auth → validate → repository → revalidate
   types/        ambient typing for node:sqlite
-scripts? none — generated assets live under public/ (none needed here: no images)
 ```
 
 Note: Swahili naming was deliberately introduced in the data layer for some functions (`Idara`, `getHai`, `listIdarasWithCounts`, `validateIdara`) — `Idara` = department, `Hai` = active. That's just naming; the structure is unchanged.
 
 ---
 
-## 4. How the app works — five flows
+## 4. How the app works — six flows
 
 ### A. Landing page (`/`)
 1. Dynamic Server Component renders on every request.
-2. Calls repositories directly (no `fetch`, no API layer): departments with doctor counts, active doctors joined to departments, `statsForDate(today)`, `getQueueForDate(today)`.
+2. Awaits repositories directly (no `fetch`, no API layer): departments with doctor counts, active doctors joined to departments, `statsForDate(today)`, `getQueueForDate(today)`.
 3. Picks a featured active appointment (in consultation → checked in → booked) for the "live queue" card and counts waiting patients.
 4. Output is HTML with almost no client JS (only `TrackForm`).
 
 ### B. Booking (`/book`)
-1. Server page loads departments (`listIdarasWithCounts`), doctors (`listDoctorsWithIdara`) and next 14 bookable dates (`bookableDates`, skipping Sundays), renders `<BookingWizard>` (client).
-2. Wizard state machine: **Idara → Daktari → Tarehe na muda → Taarifa zako**. Steps 1–2 are pure filtering of props; step 3 calls `getAvailabilityAction(doctorId, date)` (Server Action) each time doctor/date changes → returns every slot with `available = not taken && not in past`.
-3. On submit: `createBookingAction(input)` — the server **re-validates everything** (doctor exists & active, date in window, time in `SLOT_TIMES`, not in past, patient name/phone/reason) → repository `createAppointment` inside `BEGIN IMMEDIATE` transaction → queue number `MAX+1` for the day, reference generated, insert. Unique violations become `SlotTakenError`, returned as a friendly Swahili message, and the wizard refreshes slots.
-4. Success → `revalidatePath` a few routes → `router.push("/appointments/<reference>")`.
+1. Server page awaits departments (`listIdarasWithCounts`), doctors (`listDoctorsWithIdara`) and next 14 bookable dates (`bookableDates`, skipping Sundays), renders `<BookingWizard>` (client).
+2. Wizard state machine: **Idara → Daktari → Tarehe na muda → Taarifa zako**. Steps 1–2 are pure filtering of props; step 3 calls `getAvailabilityAction(doctorId, date)` (Server Action) each time doctor/date changes → reads the doctor's schedule for that weekday (`getDoctorSlotsForDate`) → returns `{ ok: true, times: [...available], dayOff }` where `times` = schedule slots minus booked minus past. Empty schedule → `dayOff: true` → "Daktari hayupo kwa siku hii".
+3. On submit: `createBookingAction(input)` — the server **re-validates everything** (doctor exists & active, date in window, time in `SLOT_TIMES` **and in the doctor's schedule for that weekday**, not in past, patient name/phone/reason) → repository `createAppointment` inside a transaction → queue number `MAX+1` for the day, reference generated, insert. Unique violations become `SlotTakenError`, returned as a friendly Swahili message, and the wizard refreshes slots.
+4. After commit: `notifyAppointment()` writes a `queued` outbox row and attempts delivery; failure never rolls back the booking.
+5. Success → `revalidatePath` a few routes → `router.push("/appointments/<reference>")`.
 
 ### C. Ticket / tracking (`/appointments/[reference]`)
-- Looks up by uppercased reference; not found → `notFound()`.
+- Looks up by uppercased reference on the primary pool; not found → `notFound()`.
 - Shows patient, doctor, room, date/time, queue number, timeline (booked → checked in → in consultation → completed).
 - If today & active: `queuePositionFor()` counts earlier active appointments for the same doctor → "wagonjwa X wako mbele yako"; `AutoRefresh` calls `router.refresh()` every 15 s while tab is visible.
 
-### D. Admin login & session
+### D. Admin login, session & RBAC
 1. `LoginForm` (client) uses `useActionState(loginAction)`.
-2. `loginAction` (`server/actions/auth.ts`): normalises email, finds admin, `verifyPassword()` = scrypt + `timingSafeEqual`; on failure returns the same generic error (it still runs the scrypt path when email is missing so timing doesn't reveal existence).
-3. Success → `createSessionToken` = `base64url(JSON{id,email,name,role,exp})` + `.` + HMAC-SHA256 signature (`AUTH_SECRET`). Cookie `tiba_session`: `HttpOnly`, `SameSite=Lax`, `Secure` in production, 12 h.
+2. `loginAction` (`server/actions/auth.ts`): normalises email, `findAdminByEmail()` returns `role` + `doctor_id`, `verifyPassword()` = scrypt + `timingSafeEqual`; on failure returns the same generic error (it still runs the scrypt path when email is missing so timing doesn't reveal existence).
+3. Success → `createSessionToken` = `base64url(JSON{sub,email,name,role,doctorId,exp})` + `.` + HMAC-SHA256 signature (`AUTH_SECRET`). Cookie `tiba_session`: `HttpOnly`, `SameSite=Lax`, `Secure` in production, 12 h. Legacy `admin` role tokens map to `manager`.
 4. Every admin page: `admin/(panel)/layout.tsx` calls `requireAdmin()` → no valid session = redirect `/admin/login` (307).
-5. Every admin Server Action calls `requireAdmin()` again — UI hiding is never the security boundary.
+5. **Permissions** (`lib/roles.ts`): `manager` = all; `reception` = `appointments:manage`, `queue:manage`, `notifications:manage`; `doctor` = `appointments:manage`, `queue:manage`. Pages call `requirePermission(...)` (no permission → redirect `/admin`), `AdminNav` hides links via `hasPermission`, and **every Server Action calls `requirePermission` again** — UI hiding is never the security boundary.
+6. **Doctor scope**: `scopeDoctorId(session)` returns `session.doctorId ?? -1` for doctors, `undefined` otherwise. It is passed as `doctorId` to `listAppointmentsPage`, `listAppointments` (CSV), dashboard stats, `getQueueForDate`, `takeNextWaiting`, and checked on `updateStatusAction` (appointment must belong to the doctor). Verified: doctor login sees only own rows in list, dashboard, queue and CSV; `/admin/doctors` and `/admin/notifications` redirect away.
 
 ### E. Queue board & mutations (`/admin/queue`)
 - Forms post to Server Actions (`updateStatusAction`, `callNextAction`).
 - `updateAppointmentStatus` enforces the state machine from `lib/constants.ts` (`ALLOWED_TRANSITIONS`): e.g. booked→checked_in|cancelled; checked_in→in_consultation|no_show|cancelled; in_consultation→completed|cancelled; terminal states have no exits.
-- `callNextAction` → `takeNextWaiting(today, optional doctor)` → lowest `queue_number` among `checked_in` → `in_consultation`.
-- After mutation: `revalidatePath("/admin")`, `/admin/appointments`, `/admin/queue` so `router.refresh()` / navigations see fresh data.
+- `callNextAction` → `takeNextWaiting(today, scope ?? parsedDoctorId)` → lowest `queue_number` among `checked_in` → `in_consultation`. For doctors the filter form is hidden and the scope is fixed to them.
+- After mutation: `notifyAppointment()` + `revalidatePath("/admin")`, `/admin/appointments`, `/admin/queue`.
+
+### F. Appointment history: pagination, CSV, schedules, notifications
+- **Pagination**: `listAppointmentsPage(filter, page, size)` runs `COUNT(*)` + `SELECT … LIMIT ? OFFSET ?` with the shared `buildFilter`; page returns `{ items, total, page, pageSize, pages }`; UI shows "Ukurasa X kati ya Y" with previous/next links preserving filters. Page size 10.
+- **CSV**: `/api/admin/appointments/export?date=&status=&q=&doctorId=` checks session + `appointments:manage`, applies `scopeDoctorId`, runs `listAppointments(..., limit: 5000, order: "desc")`, builds 12 columns with `toCsv()` (`\uFEFF` BOM, CRLF, RFC 4180 quoting, cells starting with `= + - @ \t \r` prefixed with `'`), returns `text/csv; charset=utf-8`, `Cache-Control: no-store`. No `date` param → today; `date=` empty → all dates.
+- **Schedules**: `doctor_schedules(doctor_id, weekday 1–6, slots CSV)`, `UNIQUE(doctor_id, weekday)`. Missing weekday = day off. `normalizeSlots` filters to `SLOT_TIMES`, dedupes, sorts. New doctors get Mon–Sat default via `setDefaultDoctorSchedule`. Manager edits the matrix on `/admin/doctors` (checkboxes `slots_<weekday>` → `updateDoctorScheduleAction` → `replaceDoctorSchedule` in a transaction). Seed creates variations; a one-time migration (`schema_meta` key `schedules_backfilled_v1`) backfills defaults for old DBs.
+- **Notifications (Ujumbe)**: `notifications` outbox table (`queued`/`sent`/`failed`, channel `whatsapp`/`sms`, `provider_ref`, `error`). `notifyAppointment` builds a Kiswahili message per status, inserts the row, then `dispatchNotification` sends via WhatsApp Cloud API or Beem Africa SMS (8 s timeout). No keys → stays `queued` (demo mode); provider error → `failed`. `/admin/notifications` can retry one or all pending (`sendPendingNotifications`).
 
 ---
 
@@ -125,44 +140,49 @@ Note: Swahili naming was deliberately introduced in the data layer for some func
 
 | If they ask… | Go to | How |
 |---|---|---|
-| Admin email / password / name | `.env` | Edit then `npm run db:reset` + restart (seed-only) |
-| Admin password without wiping data | `data/tiba.db` via node script | See script below |
+| Admin / reception / doctor credentials | `.env` (`ADMIN_*`, `RECEPTION_*`, `DOCTOR_*`) | Edit then `npm run db:reset` + restart (seed-only) |
+| Password without wiping data | `data/tiba.db` via node script | See script below |
 | Clinic name / branding | `src/app/layout.tsx`, `SiteHeader.tsx`, `SiteFooter.tsx`, ticket page, `lib/constants.ts` (`CLINIC_NAME`) | Global replace `Tiba Health` / `Tiba.` (Ctrl+Shift+H) |
 | Logo / colours | `src/components/icons.tsx`, `src/lib/ui.ts`, `globals.css` | Replace `emerald-` with another Tailwind family |
-| Working hours / slots | `src/lib/constants.ts` → `SLOT_TIMES` | Add/remove `"HH:mm"`; no DB reset, appears in `/book` instantly |
+| Slot times (global) | `src/lib/constants.ts` → `SLOT_TIMES` | Add/remove `"HH:mm"`; per-doctor schedules are filtered against this list, so check the schedule matrix too |
+| Per-doctor weekly schedule | **Admin UI** `/admin/doctors` → "Ratiba ya wiki" | No code needed; stored in `doctor_schedules` |
+| Default schedule for new doctors | `src/lib/constants.ts` → `DEFAULT_SCHEDULE_SLOTS` | Mon–Sat all slots by default |
 | Booking window (days ahead) | `lib/constants.ts` → `BOOKING_WINDOW_DAYS` (14) | Existing appointments unaffected |
 | Closed day (currently Sunday) | `lib/dates.ts` → `isClinicClosed()` | `weekdayOf(date) === 0` |
 | Timezone | `lib/constants.ts` → `CLINIC_TIME_ZONE` | All "today/now" goes through `lib/dates.ts` |
 | Reference format/prefix | `lib/reference.ts` | Alphabet excludes 0/O/1/I; returns `TB-XXXXXX` |
 | Status labels / pill colours / buttons | `lib/constants.ts` → `STATUS_META`, `TRANSITION_LABELS`, `ACTIVE_STATUSES` | Single source of truth |
 | Which transitions are legal | `lib/constants.ts` → `ALLOWED_TRANSITIONS` | Enforced server-side in repository |
+| Roles & permissions | `lib/roles.ts` → `ROLE_PERMISSIONS`, `ROLE_META` | Single source of truth for nav, pages and actions |
 | Validation rules (name/phone lengths, regex) | `lib/validation.ts` | `validatePatient`, `validateDoctor`, `validateIdara` |
 | Phone format | `lib/validation.ts` | `/^\+?[0-9][0-9\s-]{7,14}$/` |
 | Departments & doctors data | **Admin UI** (`/admin/departments`, `/admin/doctors`) | No code needed — DB-driven |
-| Seed data (5 depts, 10 doctors, 16 appts) | `src/server/db/seed.ts` | Edit arrays, then `npm run db:reset` |
-| Login page demo hint box | `src/app/admin/login/page.tsx` (lines ~40–44) | Also `LoginForm.tsx` `defaultValue="admin@tiba.health"` |
+| Seed data (5 depts, 10 doctors, 15 appts) | `src/server/db/seed.ts` | Edit arrays, then `npm run db:reset` |
+| Login page demo hint box | `src/app/admin/login/page.tsx` | Also `LoginForm.tsx` `defaultValue` |
 | Any Swahili/English copy | `app/**/page.tsx`, `components/**`, `lib/constants.ts` | Search the phrase |
 | Queue refresh interval | `components/AutoRefresh.tsx` prop `intervalMs = 15000` | Passed default; change value |
 | DB file location | `.env` → `DATABASE_PATH` (default `data/tiba.db`) | Or `:memory:` for tests |
+| Switch to PostgreSQL | `.env` → `DATABASE_URL=postgres://…` | Optional `DATABASE_READ_URL` for replica, `DB_POOL_MAX` (5) |
+| Notification channel / keys | `.env` → `NOTIFY_CHANNEL` (`whatsapp`\|`sms`), `WHATSAPP_*`, `SMS_*` | Without keys messages stay `queued` |
 | Session lifetime | `lib/auth.ts` → `SESSION_TTL_SECONDS` (12 h) | Cookie `maxAge` uses same |
 | Cookie name | `lib/auth.ts` → `SESSION_COOKIE` (`tiba_session`) | — |
 | Port | `npm run dev -- -p 3000` | Production: `PORT` env |
-| Health endpoint | `src/app/api/health/route.ts` | Runs `SELECT 1` |
+| Health endpoint | `src/app/api/health/route.ts` | `SELECT 1` + `databaseDialect()` |
 | Theme tokens | `src/app/globals.css`, `src/lib/ui.ts` (`btnPrimary`, `btnSecondary`, `card`, `input`, `label`, `eyebrow`) | Shared recipes live here |
 
-### 5.1 Change admin credentials (most likely live request)
+### 5.1 Change staff credentials (most likely live request)
 
 **Seed route (simplest):** stop server → edit `.env`:
 
 ```
-ADMIN_NAME=...
-ADMIN_EMAIL=you@example.com
-ADMIN_PASSWORD=YourNewPassword
+ADMIN_NAME=...      ADMIN_EMAIL=...      ADMIN_PASSWORD=...
+RECEPTION_NAME=...  RECEPTION_EMAIL=...  RECEPTION_PASSWORD=...
+DOCTOR_NAME=...     DOCTOR_EMAIL=...     DOCTOR_PASSWORD=...
 ```
 
 → `npm run db:reset` → start again. Also update the demo box in `admin/login/page.tsx` and `defaultValue` in `LoginForm.tsx`.
 
-**Why reset?** The password is hashed once at seed time; `.env` is read only by `seed.ts` and by `AUTH_SECRET` at runtime.
+**Why reset?** The password is hashed once at seed time; `.env` is read only by `seed.ts` (staff) and by `AUTH_SECRET` at runtime.
 
 **Password change without losing data** (stop server first):
 
@@ -175,15 +195,17 @@ Stored format is `<salt hex>:<derived key hex>` (see `lib/password.ts`). Say: *"
 
 ### 5.2 How to approach any live change (say this)
 
-1. **Classify:** data (DB/admin UI) vs configuration (`lib/constants.ts`, `.env`) vs copy (`page.tsx`) vs schema (`server/db/schema.ts`).
+1. **Classify:** data (DB/admin UI) vs configuration (`lib/constants.ts`, `lib/roles.ts`, `.env`) vs copy (`page.tsx`) vs schema (`server/db/schema.ts`).
 2. **Change the smallest layer** — never put SQL in a component.
-3. **Respect invariants** — e.g. adding a slot time must be valid `HH:mm`; password changes need rehashing; schema changes need migration/reset.
-4. **Verify in the UI**, run `npx tsc --noEmit` and `npm run build`.
+3. **Respect invariants** — e.g. adding a slot time must be valid `HH:mm` and appear in `SLOT_TIMES` before schedules can use it; password changes need rehashing; schema changes touch **both** `SCHEMA_SQL` and `PG_SCHEMA_SQL` (plus `migrate.ts` for existing DBs).
+4. **Verify in the UI**, run `npx tsc --noEmit`, `npm run lint` and `npm run build`.
 5. **Push:** `git add -A; git commit -m "..."; git push` (remote already configured).
 
-**Two safe live demos:**
-- Add `"16:00"` to `SLOT_TIMES` → reload `/book` → new slot appears (config-only, instant).
-- Add a doctor via `/admin/doctors` → appears on `/` and in `/book` (proves DB-driven UI, no code).
+**Safe live demos:**
+- Add `"16:00"` to `SLOT_TIMES` → reload `/book` → new slot appears in the schedule matrix (config-only, instant).
+- Add a doctor via `/admin/doctors` → appears on `/` and in `/book` with the default Mon–Sat schedule (proves DB-driven UI, no code).
+- Uncheck a weekday in a doctor's "Ratiba ya wiki" → `/book` shows "Daktari hayupo kwa siku hii" for that weekday.
+- Log in as `daktari@tiba.health` → `/admin/appointments` shows "miadi zako tu" and CSV only contains their rows.
 
 ---
 
@@ -215,15 +237,18 @@ Stored format is `<salt hex>:<derived key hex>` (see `lib/password.ts`). Say: *"
 | **React 19** | Current Server Components/`useActionState` support |
 | **TypeScript (strict)** | Compile-time safety across repositories/actions/validation; types for DB rows and discriminated-union results (`ok: true` / `ok: false`) |
 | **Tailwind CSS 4** (via `@tailwindcss/turbopack` in `next.config.ts`) | Fast UI without a component library; shared recipes in `lib/ui.ts` keep styling consistent |
-| **SQLite via `node:sqlite`** (`DatabaseSync`) | Relational data fits the domain; built into Node 24+ so no native compilation or ORM engine; `STRICT` tables, WAL, FKs, prepared statements and transactions available; easy to demo and deploy |
-| **No ORM** | Small schema, full SQL visibility; repositories isolate SQL so swapping to Postgres/Prisma touches only `server/` |
-| **Server Actions** | Typed mutations, colocated validation + `requireAdmin()`, same-origin/POST protections built in; fewer moving parts than hand-written API + client fetch |
+| **SQLite via `node:sqlite`** (default) | Relational data fits the domain; built into Node 24+ so no native compilation or ORM engine; `STRICT` tables, WAL, FKs, prepared statements and transactions available; easy to demo and deploy on a container with a volume |
+| **PostgreSQL via `pg`** (when `DATABASE_URL` set) | Same repositories/SQL run unchanged on serverless (Neon/Supabase/RDS); `DATABASE_READ_URL` adds a read-replica pool for reporting reads; `transpilePackages: ["pg"]` avoids Turbopack's external-package junction issue |
+| **`DbDriver` interface** (`get/all/run/exec/transaction/close`) | One storage abstraction: `SqliteDriver` and `PostgresDriver`; PG driver rewrites `?`→`$n`, appends `RETURNING id`, normalises error codes so repositories are engine-agnostic |
+| **No ORM** | Small schema, full SQL visibility; repositories isolate SQL; the driver interface already proves swappability |
+| **Server Actions** | Typed mutations, colocated validation + `requirePermission()`, same-origin/POST protections built in; fewer moving parts than hand-written API + client fetch |
+| **RBAC (`lib/roles.ts`)** | Explicit permission matrix; nav + pages + actions all check; doctors scoped to their own rows via `scopeDoctorId` |
 | **scrypt + `timingSafeEqual` (Node crypto)** | Memory-hard password hashing, no extra dependency; constant-time comparison |
-| **HMAC-SHA256 stateless session cookie** | No session table, no Redis; signed payload with 12 h expiry; `HttpOnly` + `SameSite=Lax` + `Secure` in prod |
+| **HMAC-SHA256 stateless session cookie** | No session table, no Redis; signed payload with `role`/`doctorId` and 12 h expiry; `HttpOnly` + `SameSite=Lax` + `Secure` in prod |
 | **Hand-written validation** (`lib/validation.ts`) | Zero dependency; explicit rules; discriminated unions; Zod would be a drop-in upgrade |
+| **Notification outbox** (`notifications` table) | Reliable decoupling: message row committed after appointment change; inline best-effort dispatch to WhatsApp Cloud API / Beem Africa SMS; retry from admin |
 | **`force-dynamic` on DB pages** | Correctness first: live queue/status must never be a build-time snapshot; trade-off: no static caching |
-| **`output: "standalone"` + Dockerfile (node:24-alpine, non-root, `/app/data` volume)** | Minimal runtime image, persistent SQLite volume, works on any container host |
-| **No external service** | Runs offline; deploy has no env dependencies beyond `AUTH_SECRET` (and seed admin vars) |
+| **`output: "standalone"` + Dockerfile (node:24-alpine, non-root, `/app/data` volume)** | Minimal runtime image, persistent SQLite volume, works on any container host; Vercel/serverless path uses Postgres instead |
 
 **Runtime requirement:** Node 24+ (for `node:sqlite`). Verified on Node v26.15.0.
 
@@ -231,33 +256,43 @@ Stored format is `<salt hex>:<derived key hex>` (see `lib/password.ts`). Say: *"
 
 ## 8. Database & concurrency in 60 seconds
 
-Tables (`src/server/db/schema.ts`, all `STRICT`):
+Tables (`src/server/db/schema.ts`; SQLite `STRICT` + Postgres twin `PG_SCHEMA_SQL`):
 
 ```
 departments(id, name, slug UNIQUE, description, is_active, created_at)
-doctors(id, name, title, specialty, department_id FK → departments ON DELETE RESTRICT, room, is_active, created_at)
+doctors(id, name, title, specialty, department_id FK → departments RESTRICT, room, is_active, created_at)
+doctor_schedules(id, doctor_id FK → doctors CASCADE, weekday CHECK 1..6, slots CSV, UNIQUE(doctor_id, weekday))
 appointments(id, reference UNIQUE, patient_name, patient_phone, reason, doctor_id FK → doctors RESTRICT,
              scheduled_at "YYYY-MM-DDTHH:mm:00", slot_key "YYYY-MM-DDTHH:mm", queue_number, queue_date,
              status CHECK IN (6 values), created_at, updated_at, UNIQUE(doctor_id, slot_key))
-admin_users(id, email UNIQUE, name, password_hash, role, created_at)
-Indexes: (queue_date, status), (doctor_id, queue_date), (department_id)
+admin_users(id, email UNIQUE, name, password_hash, role CHECK('manager','reception','doctor'),
+            doctor_id FK NULL → doctors SET NULL, created_at)
+notifications(id, appointment_id FK NOT NULL → appointments CASCADE, channel CHECK('whatsapp','sms'),
+              recipient, message, status CHECK('queued','sent','failed'), provider_ref, error, created_at, sent_at)
+schema_meta(key PK, value)
+Indexes: (queue_date, status), (doctor_id, queue_date), (department_id),
+         (notifications.appointment_id), (notifications.created_at), (doctor_schedules.doctor_id)
 ```
 
-Connection (`server/db/connection.ts`): singleton on `globalThis` (survives dev hot reload), `WAL`, `foreign_keys=ON`, `busy_timeout=5000`, idempotent schema + seed when empty. `transaction()` uses `BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK`.
+Connection (`server/db/connection.ts`): lazy promise cached on `globalThis.__tibaDb` (survives dev hot reload). `DATABASE_URL` → `PostgresDriver` pool (`DB_POOL_MAX` default 5); otherwise `SqliteDriver` at `DATABASE_PATH` with `WAL`, `foreign_keys=ON`, `busy_timeout=5000`. `DATABASE_READ_URL` adds a read pool used by `queryAllRead`/`queryOneRead` (lists, stats, dashboard, queue, CSV) — falls back to primary. Boot order: schema → seed → migrate. `transaction()` = `BEGIN IMMEDIATE`/`COMMIT`/`ROLLBACK` (SQLite, with promise-chain lock) or checked-out client (Postgres). `GET /api/health` reports the dialect.
+
+**Postgres translation rules:** `?` → `$n` (quote-aware `toPositional`); plain `INSERT` gets `RETURNING id`; PG error `23505` → `"UNIQUE constraint failed: <mapped table.column>"`, `23503` FK, `23514` CHECK; no `COLLATE NOCASE` (use `LOWER()`); timestamps stay `TEXT` UTC via `utcNow()`; `GROUP BY` lists every selected non-aggregate.
 
 **How guarantees are enforced:**
 
 | Invariant | Mechanism |
 |---|---|
 | One booking per doctor+slot | `UNIQUE(doctor_id, slot_key)` + pre-check inside transaction; violation → `SlotTakenError` |
-| Unique queue numbers per day | `BEGIN IMMEDIATE` write lock + `MAX(queue_number)+1` inside the same transaction |
+| Unique queue numbers per day | Transaction write lock + `MAX(queue_number)+1` inside the same transaction |
 | Unique ticket reference | `UNIQUE(reference)` + retry loop (5 attempts) |
+| Slot belongs to doctor's schedule | `getDoctorSlotsForDate()` in `getAvailabilityAction` **and** `createBookingAction` |
 | Only legal status transitions | `ALLOWED_TRANSITIONS` checked in repository (`updateAppointmentStatus`) |
+| Doctors see only their own data | `scopeDoctorId(session)` in page queries, CSV route and action ownership checks |
 | No orphan doctors / doctors with appointments not deleted | FK `ON DELETE RESTRICT`, `deleteDoctor` counts appointments first and returns friendly error (deactivate instead) |
-| Valid input only | Server-side validation in every action + `CHECK` on status |
+| Valid input only | Server-side validation in every action + `CHECK` on status/weekday/channel/role |
 | Times are clinic-local | Wall-clock strings + `Intl.DateTimeFormat` with `Africa/Dar_es_Salaam` |
 
-**Timezone details (`lib/dates.ts`):** store `YYYY-MM-DDTHH:mm` wall-clock; `clinicToday()` / `clinicNowTime()` from `Intl`; `isSlotInPast` compares date then `HH:mm`; `bookableDates` iterates 14 days skipping Sundays; display uses `"sw"` locale.
+**Timezone details (`lib/dates.ts`):** store `YYYY-MM-DDTHH:mm` wall-clock; `clinicToday()` / `clinicNowTime()` from `Intl`; `weekdayOf()` uses ISO numbering 1–6; `isSlotInPast` compares date then `HH:mm`; `bookableDates` iterates 14 days skipping Sundays; display uses `"sw"` locale.
 
 **Honest nuance:** because of `UNIQUE(doctor_id, slot_key)`, a **cancelled appointment still occupies its slot** (see comment in `getBookedTimes`). Fix: partial unique index `WHERE status NOT IN ('cancelled')` + exclude cancelled in `getBookedTimes`.
 
@@ -273,11 +308,14 @@ Connection (`server/db/connection.ts`): singleton on `globalThis` (survives dev 
 | XSS | React escaping; no `dangerouslySetInnerHTML`; token unreadable by JS |
 | SQL injection | 100 % prepared statements with `?` parameters; sort direction whitelisted to ASC/DESC |
 | Unauthorised admin access | `requireAdmin()` in `(panel)/layout.tsx` **and every admin action**; verified 307 redirect when logged out |
+| Privilege escalation | `requirePermission()` on every restricted page/action; nav hiding is cosmetic only; verified reception→doctors 307, doctor→notifications 307 |
+| Cross-doctor data access | `scopeDoctorId` on every list/stat/queue/export + ownership check on `updateStatusAction`; verified doctor CSV contains only own rows |
+| CSV formula injection | `csvCell()` prefixes `'` for cells starting with `= + - @`, tab or CR |
 | Cookie tampering | HMAC-SHA256 signature verified with `timingSafeEqual`; expiry checked |
 | User enumeration | Generic "barua pepe au neno la siri si sahihi" error; password hash path always executed |
-| Secrets | `.env` git-ignored; `AUTH_SECRET` env in prod (code logs warning if missing) |
+| Secrets | `.env` git-ignored; `AUTH_SECRET` env in prod (code logs warning if missing); gateway keys server-side only |
 
-**Gaps I will name before they do:** no rate limiting on login/booking, no account lockout, single admin role (role column exists), no audit log, no password change UI, demo credentials hardcoded in login page, `AUTH_SECRET` fallback in dev.
+**Gaps I will name before they do:** no rate limiting on login/booking, no account lockout, no staff-management UI (accounts are seeded from env — no create/disable/role-change screen), no audit log, no password change UI, demo credentials hardcoded in login page, `AUTH_SECRET` fallback in dev, inline notification dispatch without retry backoff.
 
 ---
 
@@ -285,53 +323,63 @@ Connection (`server/db/connection.ts`): singleton on `globalThis` (survives dev 
 
 ### Next.js / React
 1. **Why Server Components?** Default render on server, direct DB access, secrets stay server-side, zero JS for static parts. Client components only where state/events exist.
-2. **Which components are client here?** `BookingWizard`, `TrackForm`, `AutoRefresh`, `SubmitButton`, `LoginForm`, admin nav/shell interactivity. Everything else (pages, layouts, cards, ticket) is server.
+2. **Which components are client here?** `BookingWizard`, `TrackForm`, `AutoRefresh`, `SubmitButton`, `LoginForm`, `AdminNav`. Everything else (pages, layouts, cards, ticket) is server.
 3. **How does a client component call the server?** Imported Server Action (`"use server"`); Next creates a POST endpoint; callable directly from `onClick`/`useEffect`.
-4. **Server Action vs API route?** Actions colocate auth/validation and are typed; API route here only for `/api/health`. For third-party clients I'd expose `route.ts` handlers wrapping the same repositories.
+4. **Server Action vs API route?** Actions colocate auth/validation and are typed; API routes here only for `/api/health` and the CSV download (a GET file response suits a route handler). For third-party clients I'd expose `route.ts` handlers wrapping the same repositories.
 5. **Why `force-dynamic`?** Queue/status/appointments are live; static prerender would be wrong. Trade-off: no caching. Could selectively cache landing stats later.
 6. **What does `revalidatePath` do?** Invalidates the route cache so next render/navigation fetches fresh data after a mutation.
 7. **Why `(panel)` in parentheses?** Route group — doesn't affect URL; shares the guarded layout across `/admin/*` pages while `/admin/login` sits outside.
-8. **How does the wizard know slots are free?** Server Action `getAvailabilityAction` computes from `getBookedTimes` + `isSlotInPast`; server re-checks at booking.
+8. **How does the wizard know slots are free?** Server Action `getAvailabilityAction` reads the doctor's schedule for that weekday, removes booked (`getBookedTimes`) and past (`isSlotInPast`) slots; server re-checks schedule + slot at booking.
 9. **How does the page update without reload?** `AutoRefresh` → `router.refresh()` every 15 s while visible; re-renders Server Components, keeps client state. Not true realtime; SSE/WebSocket would be next.
-10. **Hydration mismatch?** Would come from non-deterministic render (time/random) or browser extensions injecting attributes. We avoid `Date.now()` in render; `suppressHydrationWarning` on `<html>` is the standard extension-noise guard (used in the earlier project).
+10. **Hydration mismatch?** Would come from non-deterministic render (time/random) or browser extensions injecting attributes. We avoid `Date.now()` in render; `suppressHydrationWarning` on `<html>` is the standard extension-noise guard.
 11. **`useActionState`?** React 19 hook giving pending state + returned error state for form actions (`LoginForm`).
 12. **Why not useEffect for loading slots?** We do use an effect for fetching on (doctor,date) change, but loading state is set in event handlers — avoids synchronous `setState` inside effect that the React lint rule flags.
+13. **Why is CSV a route handler, not an action?** It returns a file download (`Content-Disposition`, `text/csv`) with query-string filters that also work as a plain link ("Pakua CSV"); it still checks the session cookie, permission and doctor scope.
 
 ### Architecture / TypeScript
-13. **Explain the layers.** `app/` (routes, compose) → `server/actions/` (auth, validate, orchestrate) → `server/repositories/` (SQL only) → `server/db/` (connection/schema/seed). `lib/` = pure utilities; `components/` = UI (never SQL).
-14. **Why hand-written validation instead of Zod?** Fewer deps, explicit, returns discriminated unions `{ok:true,value}|{ok:false,error}`. Zod is fine for larger schemas.
-15. **`.ts` vs `.tsx`?** `.tsx` when the file contains JSX; `.ts` for logic/types. In `.tsx`, angle-bracket assertions become `as`, and generic arrows need `<T,>`.
-16. **Why `Idara`/`Hai` names?** Kiswahili domain naming for the localised product; repositories keep consistent naming, UI uses Swahili labels.
-17. **What's the hardest bug?** Pick one real one: React lint rejecting synchronous state updates in effect in the wizard → moved loading state to handlers; Turbopack tracing whole project due to dynamic DB path → `/*turbopackIgnore: true*/`; or landing demo data looking empty after midnight → seed is relative to today, reset before demo (would be fixed by scheduled re-seed / production data).
-18. **How to add a feature?** Example "SMS notifications": schema outbox table → repository → action that inserts after booking commit → worker/provider sending with retries → status field. Or "doctor leave": add per-doctor availability table, check in `bookableDates`/availability action. Walk the 4 layers touching only what's needed.
+14. **Explain the layers.** `app/` (routes, compose) → `server/actions/` (auth, validate, orchestrate) → `server/repositories/` (SQL only) → `server/db/` (driver interface, connection, schema, seed, migrate). `lib/` = pure utilities; `components/` = UI (never SQL).
+15. **Why hand-written validation instead of Zod?** Fewer deps, explicit, returns discriminated unions `{ok:true,value}|{ok:false,error}`. Zod is fine for larger schemas.
+16. **`.ts` vs `.tsx`?** `.tsx` when the file contains JSX; `.ts` for logic/types. In `.tsx`, angle-bracket assertions become `as`, and generic arrows need `<T,>`.
+17. **Why `Idara`/`Hai` names?** Kiswahili domain naming for the localised product; repositories keep consistent naming, UI uses Swahili labels.
+18. **What's the hardest bug?** Pick one real one: React lint rejecting synchronous state updates in effect in the wizard → moved loading state to handlers; Turbopack tracing whole project due to dynamic DB path → `/*turbopackIgnore: true*/`; Turbopack failing to junction `pg` into `.next/node_modules` on this filesystem → `transpilePackages: ["pg"]`; CSV export had 13 values for 12 headers → caught in smoke test and fixed; landing demo data looking empty after midnight → seed is relative to today, reset before demo.
+19. **How to add a feature?** Walk the 4 layers touching only what's needed — e.g. the schedule matrix: table + defaults → `schedules.ts` repository → `updateDoctorScheduleAction` with `requirePermission("staff:manage")` → `<details>` matrix in `doctors/page.tsx`; or SMS: outbox table → `notifications.ts` repo → `notifyAppointment` after commit → `dispatch.ts` provider calls → admin page.
 
 ### Database / backend
-19. **Why SQLite?** Single-node clinic app, relational data, zero ops, built into Node. Limits: single writer, no horizontal scale, ephemeral on Vercel.
-20. **Two patients book the same slot simultaneously?** `BEGIN IMMEDIATE` serialises writers; unique constraint is the ultimate guard; loser gets `SlotTakenError`.
-21. **How is queue number safe?** Same transaction computes `MAX+1` under the write lock; scoped per `queue_date` (know limitation: per-day not per-doctor).
-22. **Queue position calculation?** Count earlier `queue_number` rows for same doctor+date with active statuses (`booked`/`checked_in`); only for today and active appointments.
-23. **What happens on `UPDATE` to illegal status?** `updateAppointmentStatus` returns `{ok:false,error}`; action is no-op; UI doesn't render illegal buttons anyway.
-24. **Delete a doctor who has appointments?** Refused with friendly error; FK `RESTRICT`; deactivate instead.
-25. **Cancelled slot re-bookable?** Currently no — unique constraint still holds. Known limitation with planned partial-index fix. (Say it before they find it.)
-26. **Migrations?** Currently idempotent `CREATE ... IF NOT EXISTS` + `db:reset`. Production would need versioned migrations (e.g. `migrations/001_*.sql` run in order with schema_version table).
-27. **Sync `DatabaseSync` blocking?** Local SQLite queries are microseconds; fine for clinic scale. Heavy reporting would be pre-aggregated or moved.
-28. **Why `globalThis.__tibaDb`?** Dev hot reload re-imports modules; singleton prevents new connections per edit.
+20. **Why SQLite?** Single-node clinic app, relational data, zero ops, built into Node. Limits: single writer, no horizontal scale, ephemeral on serverless — which is why there is a Postgres adapter.
+21. **How does the Postgres adapter work?** `DbDriver` interface; `PostgresDriver` wraps `pg.Pool`, rewrites `?`→`$n`, appends `RETURNING id` to inserts, normalises PG error codes to the SQLite-style messages repositories already handle, and uses a checked-out client for transactions. Repositories never change. Selected by `DATABASE_URL`.
+22. **What about serverless (Vercel)?** Ephemeral filesystem means SQLite won't persist → set `DATABASE_URL` to a serverless Postgres (Neon/Supabase). Pool size via `DB_POOL_MAX` (default 5; serverless providers often want small pools / pooled connection strings).
+23. **How do read replicas work?** `DATABASE_READ_URL` creates a second pool; `queryAllRead`/`queryOneRead` serve lists, stats, dashboard, queue and CSV; writes and read-after-write paths (booking, availability, status updates, tracking by reference) stay on the primary to avoid replication lag; no replica → same pool as primary.
+24. **Two patients book the same slot simultaneously?** Transaction serialises writers (SQLite `BEGIN IMMEDIATE`; Postgres row lock via checked-out client); unique constraint is the ultimate guard; loser gets `SlotTakenError`.
+25. **How is queue number safe?** Same transaction computes `MAX+1`; scoped per `queue_date` (known limitation: per-day not per-doctor).
+26. **Queue position calculation?** Count earlier `queue_number` rows for same doctor+date with active statuses (`booked`/`checked_in`); only for today and active appointments.
+27. **What happens on `UPDATE` to illegal status?** `updateAppointmentStatus` returns `{ok:false,error}`; action is no-op; UI doesn't render illegal buttons anyway.
+28. **Delete a doctor who has appointments?** Refused with friendly error; FK `RESTRICT`; deactivate instead. Deleting a doctor cascades their schedule rows.
+29. **Cancelled slot re-bookable?** Currently no — unique constraint still holds. Known limitation with planned partial-index fix. (Say it before they find it.)
+30. **Migrations?** Idempotent `CREATE … IF NOT EXISTS` in both dialects + `migrate.ts` for in-place upgrades guarded by `schema_meta` (e.g. `schedules_backfilled_v1`). Production would use numbered migration files with a `schema_version` table.
+31. **Sync `DatabaseSync` blocking?** Local SQLite queries are microseconds; fine for clinic scale. On Postgres the driver is async/pooled; heavy reporting can use the read replica.
+32. **Why `globalThis.__tibaDb`?** Dev hot reload re-imports modules; singleton promise prevents new pools/connections per edit and is cleared on init failure.
+33. **How do per-doctor schedules work?** `doctor_schedules(doctor_id, weekday 1–6, slots CSV)`; missing weekday = day off; Sunday closed for all; `normalizeSlots` whitelists against `SLOT_TIMES`; availability returns `dayOff` flag; booking re-validates; admin matrix replaces rows in a transaction; one-time migration backfills defaults for old DBs.
+34. **How is pagination done?** SQL `COUNT(*)` + `LIMIT/OFFSET` with a shared `buildFilter` used by both the page query and CSV list; returns `{items,total,page,pageSize,pages}`; out-of-range pages clamp; filters preserved in prev/next links.
+35. **How do you export CSV safely?** Auth + permission + doctor scope, UTF-8 BOM, RFC 4180 quoting, formula-injection prefix (`= + - @ \t \r` → `'`), cap 5000 rows, `no-store`.
+36. **How do notifications work?** Outbox table written after commit (so a failed send never rolls back a booking); `dispatchNotification` calls WhatsApp Cloud API or Beem SMS with 8 s timeout; missing keys → stays `queued`; provider error → `failed` with error text; admin can retry; next step is a background worker with backoff.
 
-### Auth / security
-29. **Walk through login.** Email normalised → `findAdminByEmail` → scrypt verify with `timingSafeEqual` → HMAC-signed token → HttpOnly cookie → redirect `/admin`.
-30. **How is `/admin` protected?** Guarded layout + per-action `requireAdmin()`; verified unauthenticated request returns 307 to `/admin/login`.
-31. **Cookie signed not encrypted — problem?** Payload only carries id/email/name/role/exp, no secrets; signature prevents tampering; not readable by JS. Could use JWT lib but this is the same concept (HMAC JWT without header).
-32. **Why no middleware?** No DB access at edge; kept auth next to actions; Next 16 renamed middleware to `proxy.ts` and I'd add it only for cheap redirects/headers.
-33. **Logout?** `logoutAction` deletes cookie + redirect.
-34. **Why scrypt over bcrypt/argon2?** Built into Node crypto, no native module; memory-hard and recommended. bcrypt/argon2 are fine alternatives if available.
-35. **Rate limiting?** Missing; next step per-IP/email counter (in-memory for single node, Redis for multi).
+### Auth / security / RBAC
+37. **Walk through login.** Email normalised → `findAdminByEmail` (returns role + doctor_id) → scrypt verify with `timingSafeEqual` → HMAC-signed token carrying role/doctorId → HttpOnly cookie → redirect `/admin`.
+38. **How is `/admin` protected?** Guarded layout + per-action `requirePermission()`; verified unauthenticated request returns 307 to `/admin/login`.
+39. **How does RBAC work?** Three roles, four permissions in `ROLE_PERMISSIONS`; `AdminNav` hides links; pages call `requirePermission`; actions re-check; doctors are scoped via `scopeDoctorId` on lists, stats, queue, CSV and status updates (ownership check). Reception lacks `staff:manage`; doctors lack `notifications:manage` and staff CRUD.
+40. **Could a doctor forge a request for another doctor's appointment?** `updateStatusAction` loads the appointment and compares `doctor_id` with `session.doctorId`; list/queue/export queries all bind the scoped `doctorId` server-side; the `doctorId` query param is ignored for doctor sessions (`scope ?? requested`).
+41. **Cookie signed not encrypted — problem?** Payload only carries id/email/name/role/doctorId/exp, no secrets; signature prevents tampering; not readable by JS. Could use JWT lib but this is the same concept (HMAC JWT without header).
+42. **Why no middleware?** No DB access at edge; kept auth next to actions; Next 16 renamed middleware to `proxy.ts` and I'd add it only for cheap redirects/headers.
+43. **Logout?** `logoutAction` deletes cookie + redirect.
+44. **Why scrypt over bcrypt/argon2?** Built into Node crypto, no native module; memory-hard and recommended. bcrypt/argon2 are fine alternatives if available.
+45. **Rate limiting?** Missing; next step per-IP/email counter (in-memory for single node, Redis for multi).
 
 ### Product / deployment
-36. **Why Kiswahili-first?** Target users are Tanzanian patients; dates use `"sw"` locale; docs stay English for engineering.
-37. **How deploy?** `npm run build` (standalone) → Dockerfile (node:24-alpine, non-root, `/app/data` volume, PORT 3000) on Render/Railway/Fly/VPS. Vercel caveat: ephemeral FS, SQLite doesn't persist → Postgres.
-38. **What would you improve first?** Automated tests (node:test for repos/validation, Playwright for booking/admin), rate limiting, migrations, realtime SSE, Postgres adapter, partial unique index for cancellation.
-39. **What are you unsure about?** Name a real gap honestly + plan (e.g., no E2E tests yet, no rate limiting, queue number scoped per day not per doctor).
-40. **How would you scale to many clinics?** Postgres + tenant scoping, connection pooling, move queue updates to SSE/push, cache read-heavy landing stats, background jobs for SMS, per-clinic config.
+46. **Why Kiswahili-first?** Target users are Tanzanian patients; dates use `"sw"` locale; docs stay English for engineering.
+47. **How deploy?** `npm run build` (standalone) → Dockerfile (node:24-alpine, non-root, `/app/data` volume, PORT 3000) on Render/Railway/Fly/VPS with SQLite; or Vercel/serverless with `DATABASE_URL` (Postgres) + optional `DATABASE_READ_URL`.
+48. **What would you improve first?** Automated tests (node:test for repos/validation with `:memory:` SQLite and a `poolFactory` for Postgres; Playwright E2E), rate limiting, numbered migrations, background worker for notifications, realtime SSE, partial unique index for cancellation, staff-management UI.
+49. **What are you unsure about?** Name a real gap honestly + plan (e.g., Postgres path hasn't been run against a live server here — verified by types/build/code review; no E2E tests; no rate limiting; queue number scoped per day not per doctor).
+50. **How would you scale to many clinics?** Postgres + tenant scoping (`clinic_id`), pooled connections + read replicas, SSE/push for queues, cache read-heavy landing stats, background jobs for notifications, per-clinic config.
 
 ### Behavioural framing
 Use **Situation → Action → Result → Lesson**, 60–90 s. Never be defensive about choices: "I considered X; chose Y because Z; here's the trade-off and how I'd migrate."
@@ -341,55 +389,61 @@ Use **Situation → Action → Result → Lesson**, 60–90 s. Never be defensiv
 ## 11. Known limitations (say these honestly)
 
 - No automated test suite (only `tsc`, ESLint, `next build`, manual smoke checks).
-- No numbered DB migrations; schema is idempotent DDL, changes need `db:reset` in dev.
+- Postgres driver has not been exercised against a live Postgres server in this environment (verified via typecheck, build, code review; `poolFactory` hook exists for `pg-mem` tests).
+- No numbered DB migrations; schema is idempotent DDL in both dialects + `migrate.ts` markers, dev changes may need `db:reset`.
 - Cancelled appointments keep the slot occupied (unique constraint).
 - Queue number is per day across the clinic, not per doctor.
 - Polling (15 s), not realtime push.
-- No rate limiting / lockout / password-change UI / audit log.
-- One admin role; `role` column exists but unused in authorisation.
+- No rate limiting / lockout / password-change UI / audit log / staff-management UI.
+- No staff-management UI: accounts (manager, reception, doctor) are seeded from env; changing roles means SQL or a new page.
+- Notifications are dispatched inline (best-effort, 8 s timeout) with no background worker or retry backoff.
+- Schedules are weekly only — no date-specific holidays/leave.
 - `AUTH_SECRET` has an insecure dev fallback if unset.
-- SQLite on serverless (Vercel) does not persist — container/volume needed.
 - Some admin notice strings are still mixed English/Swahili (e.g., "department was created", "Idara updated", "is now active").
-- Appointment list capped at `limit` max 500 (default 100) — no pagination yet.
 - Seed data is relative to the day of seeding (demo looks stale after midnight unless reset).
 
 ---
 
 ## 12. Later planned upgrades (roadmap)
 
+**Shipped ✅**
+- SMS/WhatsApp notifications via outbox (WhatsApp Cloud API / Beem Africa SMS).
+- Paginated appointment history and CSV export.
+- Per-doctor weekday schedules and day-off handling.
+- Role-based access (manager / reception / doctor) with doctor-scoped data.
+- Postgres adapter with optional read replicas.
+
 **Phase 1 — robustness**
-1. Automated tests: `node:test` for dates/validation/repositories (in-memory SQLite via `DATABASE_PATH=:memory:`) + Playwright E2E for booking and admin queue.
+1. Automated tests: `node:test` for dates/validation/repositories (in-memory SQLite via `DATABASE_PATH=:memory:`) + `poolFactory` Postgres tests + Playwright E2E for booking and admin queue.
 2. Numbered migrations with `schema_version` table.
 3. Rate limiting on login and booking; account lockout.
-4. Finish Swahili/English consistency in action notices; centralise strings.
+4. Background worker/cron for notification retries with backoff.
 5. Fix cancelled-slot handling: partial unique index `WHERE status NOT IN ('cancelled')` + free cancelled times.
+6. Finish Swahili/English consistency in action notices; centralise strings.
 
 **Phase 2 — product depth**
-6. Roles & permissions: reception / doctor / manager (use `role` column, scope queue by doctor).
-7. Per-doctor schedules, leave days, variable slot lengths.
-8. True realtime with SSE (Server-Sent Events) or WebSocket for queue/ticket; fallback polling.
-9. SMS/WhatsApp reminders (Tanzania gateways) via outbox table + background worker with retries.
+7. Date-specific leave/holidays on top of weekly schedules; variable slot lengths.
+8. Staff-management UI: create/disable accounts, change role, change password; audit log.
+9. True realtime with SSE (Server-Sent Events) or WebSocket for queue/ticket; fallback polling.
 10. Patient lookup by phone + reference recovery; optional patient accounts.
-11. Change-password form, admin user management, audit log.
-12. Pagination + CSV export for appointment history.
+11. Waiting-time analytics with charts.
 
 **Phase 3 — scale & deploy**
-13. Postgres adapter behind the same repository interface (node-postgres or Drizzle/Prisma), connection pooling.
-14. Multi-clinic tenancy (`clinic_id`), per-clinic config and branding.
-15. Caching for read-heavy landing stats (`revalidate`/cache tags) while keeping queue live.
-16. Observability: structured logs, error tracking, metrics on `/api/health` extended with readiness checks.
-17. CI (GitHub Actions): install → typecheck → lint → build → tests; preview deploys.
-18. Public REST API (`/api/v1/...` route handlers over repositories) for kiosks/integrations + OpenAPI docs.
+12. Multi-clinic tenancy (`clinic_id`), per-clinic config and branding.
+13. Caching for read-heavy landing stats (`revalidate`/cache tags) while keeping queue live.
+14. Observability: structured logs, error tracking, metrics on `/api/health` extended with readiness checks.
+15. CI (GitHub Actions): install → typecheck → lint → build → tests; preview deploys.
+16. Public REST API (`/api/v1/...` route handlers over repositories) for kiosks/integrations + OpenAPI docs.
 
 ---
 
 ## 13. Pre-interview checklist
 
-- [ ] `npm run db:reset` → `npm run dev -- -p 3000` (or 3200) → login works.
-- [ ] Open tabs: `/`, `/book`, `/admin/login`, `/admin/queue`.
+- [ ] `npm run db:reset` → `npm run dev -- -p 3200` → login works (all 3 roles).
+- [ ] Open tabs: `/`, `/book`, `/admin/login`, `/admin/queue`, `/admin/appointments`, `/admin/doctors`, `/admin/notifications`.
 - [ ] One appointment booked end-to-end earlier so you have a reference to show.
 - [ ] `npm run build` green (mention it).
-- [ ] Remember: 10 slots, 14 days, Sundays closed, 12 h session, queue refresh 15 s, 4 tables.
+- [ ] Remember: 10 slot times, 14 days, Sundays closed, per-doctor weekday schedules, 3 roles, 4 permissions, 7 tables, 12 h session, queue refresh 15 s.
 - [ ] One honest limitation + one planned fix ready for every choice you defend.
 - [ ] Repo link: https://github.com/KINGSAMDEKL/tiba-health
 
@@ -399,26 +453,34 @@ Use **Situation → Action → Result → Lesson**, 60–90 s. Never be defensiv
 
 | Concern | File |
 |---|---|
-| Domain config, statuses, transitions, labels | `src/lib/constants.ts` |
-| Dates, slots, clinic timezone | `src/lib/dates.ts` |
+| Domain config, statuses, transitions, labels, slots, weekdays | `src/lib/constants.ts` |
+| Dates, slots, weekdays, clinic timezone | `src/lib/dates.ts` |
+| Roles, permissions, role labels | `src/lib/roles.ts` |
 | Validation rules | `src/lib/validation.ts` |
 | Password hashing | `src/lib/password.ts` |
 | Ticket reference generator | `src/lib/reference.ts` |
-| Session token, cookies, `requireAdmin` | `src/lib/auth.ts` |
+| CSV building + injection guard | `src/lib/csv.ts` |
+| Notification messages/labels | `src/lib/notifications.ts` |
+| Session token, cookies, `requireAdmin`, `requirePermission`, `scopeDoctorId` | `src/lib/auth.ts` |
 | Shared Tailwind class recipes | `src/lib/ui.ts` |
-| DB connection, pragmas, transaction | `src/server/db/connection.ts` |
-| Schema SQL | `src/server/db/schema.ts` |
+| DB interface / engines / bootstrap | `src/server/db/types.ts`, `sqlite.ts`, `postgres.ts`, `connection.ts` |
+| Schema SQL (both dialects) | `src/server/db/schema.ts` |
 | Seed data | `src/server/db/seed.ts` |
-| Booking logic (transaction, queue no., ref) | `src/server/repositories/appointments.ts` |
-| Status machine enforcement, queue position | `src/server/repositories/appointments.ts` |
+| In-place migrations | `src/server/db/migrate.ts` |
+| Booking logic (transaction, queue no., ref, pagination, CSV list) | `src/server/repositories/appointments.ts` |
+| Per-doctor schedules | `src/server/repositories/schedules.ts` |
 | Doctors / departments SQL | `src/server/repositories/doctors.ts`, `departments.ts` |
+| Outbox repository / dispatcher | `src/server/repositories/notifications.ts`, `src/server/notifications/dispatch.ts` |
 | Auth actions | `src/server/actions/auth.ts` |
 | Booking actions (availability + create) | `src/server/actions/booking.ts` |
 | Queue / status actions | `src/server/actions/appointments.ts` |
-| Doctors / departments actions | `src/server/actions/doctors.ts`, `departments.ts` |
+| Doctors / departments / schedule actions | `src/server/actions/doctors.ts`, `departments.ts` |
+| Notification retry actions | `src/server/actions/notifications.ts` |
+| CSV export endpoint | `src/app/api/admin/appointments/export/route.ts` |
 | Booking wizard UI | `src/components/booking/BookingWizard.tsx` |
 | Auto-refresh polling | `src/components/AutoRefresh.tsx` |
 | Admin guard layout | `src/app/admin/(panel)/layout.tsx` |
+| Admin nav (permission-filtered) | `src/components/admin/AdminNav.tsx` |
 | Login page (demo box) | `src/app/admin/login/page.tsx` |
 | Booking page data load | `src/app/book/page.tsx` |
 | Public landing page | `src/app/page.tsx` |

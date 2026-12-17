@@ -1,0 +1,164 @@
+// Postgres driver (pg) for serverless deployments and read replicas.
+// Translates the repositories' portable SQL onto Postgres:
+//   - "?" placeholders           -> $1, $2, ...
+//   - INSERT ...                 -> INSERT ... RETURNING id (for lastInsertId)
+//   - unique violations          -> "UNIQUE constraint failed: table.column"
+//     (the same message shape node:sqlite produces, so callers stay portable)
+
+import { Pool, type PoolClient } from "pg";
+import type { DbDriver, RunResult, SqlParam } from "./types";
+
+type Queryable = {
+  query(text: string, values?: unknown[]): Promise<{ rows: unknown[]; rowCount: number | null }>;
+};
+
+// Named UNIQUE constraints in the Postgres schema -> SQLite-style description.
+const UNIQUE_MESSAGES: Record<string, string> = {
+  appointments_reference_unique: "appointments.reference",
+  appointments_doctor_slot_unique: "appointments.doctor_id, appointments.slot_key",
+  departments_slug_unique: "departments.slug",
+  admin_users_email_unique: "admin_users.email",
+  doctor_schedules_doctor_weekday_unique: "doctor_schedules.doctor_id, doctor_schedules.weekday",
+};
+
+function normalizePgError(error: unknown): Error {
+  const pgError = error as { code?: string; constraint?: string; message?: string };
+  if (pgError && typeof pgError.code === "string") {
+    if (pgError.code === "23505") {
+      const constraint = pgError.constraint ?? "unknown";
+      return new Error(`UNIQUE constraint failed: ${UNIQUE_MESSAGES[constraint] ?? constraint}`);
+    }
+    if (pgError.code === "23503") return new Error("FOREIGN KEY constraint failed");
+    if (pgError.code === "23514") {
+      return new Error(`CHECK constraint failed: ${pgError.constraint ?? "check"}`);
+    }
+  }
+  return error instanceof Error ? error : new Error(String(error));
+}
+
+// Rewrites positional "?" placeholders to Postgres "$1..$n", skipping quotes.
+export function toPositional(sql: string): string {
+  let out = "";
+  let index = 0;
+  let inSingleQuote = false;
+
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i];
+    if (ch === "'") {
+      if (inSingleQuote && sql[i + 1] === "'") {
+        out += "''";
+        i++;
+        continue;
+      }
+      inSingleQuote = !inSingleQuote;
+      out += ch;
+      continue;
+    }
+    if (ch === "?" && !inSingleQuote) {
+      index += 1;
+      out += `$${index}`;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+class PostgresExecutor implements DbDriver {
+  readonly dialect = "postgres" as const;
+
+  constructor(protected readonly target: Queryable) {}
+
+  async get<T>(sql: string, params: SqlParam[] = []): Promise<T | undefined> {
+    const rows = await this.all<T>(sql, params);
+    return rows[0];
+  }
+
+  async all<T>(sql: string, params: SqlParam[] = []): Promise<T[]> {
+    try {
+      const result = await this.target.query(toPositional(sql), params);
+      return result.rows as T[];
+    } catch (error) {
+      throw normalizePgError(error);
+    }
+  }
+
+  async run(sql: string, params: SqlParam[] = []): Promise<RunResult> {
+    const isInsert = /^\s*insert\s/i.test(sql);
+    const needsReturning = isInsert && !/\breturning\b/i.test(sql);
+    const text = toPositional(needsReturning ? `${sql} RETURNING id` : sql);
+    try {
+      const result = await this.target.query(text, params);
+      const row = result.rows[0] as { id?: number } | undefined;
+      return {
+        changes: result.rowCount ?? 0,
+        lastInsertId: needsReturning ? Number(row?.id ?? 0) : 0,
+      };
+    } catch (error) {
+      throw normalizePgError(error);
+    }
+  }
+
+  async exec(sql: string): Promise<void> {
+    try {
+      await this.target.query(sql);
+    } catch (error) {
+      throw normalizePgError(error);
+    }
+  }
+
+  async transaction<T>(work: (tx: DbDriver) => Promise<T>): Promise<T> {
+    void work;
+    throw new Error("Nested transactions are not supported.");
+  }
+
+  async close(): Promise<void> {
+    // Pool lifecycle is owned by PostgresDriver.
+  }
+}
+
+export type PostgresDriverOptions = {
+  max?: number;
+  // Test hook: lets a test swap in an in-memory Postgres (pg-mem).
+  poolFactory?: (connectionString: string, max: number) => Pool;
+};
+
+export class PostgresDriver extends PostgresExecutor {
+  private readonly pool: Pool;
+
+  constructor(connectionString: string, options: PostgresDriverOptions = {}) {
+    const max = options.max ?? 5;
+    const pool = options.poolFactory
+      ? options.poolFactory(connectionString, max)
+      : new Pool({
+          connectionString,
+          max,
+          idleTimeoutMillis: 10_000,
+          connectionTimeoutMillis: 10_000,
+        });
+    super(pool as unknown as Queryable);
+    this.pool = pool;
+  }
+
+  // A transaction checks out one dedicated client, so BEGIN/COMMIT apply to
+  // every statement inside the callback (and never to the shared pool).
+  async transaction<T>(work: (tx: DbDriver) => Promise<T>): Promise<T> {
+    const client: PoolClient = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const tx = new PostgresExecutor(client as unknown as Queryable);
+      const result = await work(tx);
+      await client.query("COMMIT");
+      return result;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw normalizePgError(error);
+    } finally {
+      client.release();
+    }
+  }
+
+  async close(): Promise<void> {
+    await this.pool.end();
+  }
+}

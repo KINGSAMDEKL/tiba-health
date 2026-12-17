@@ -7,12 +7,13 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?logo=tailwindcss&logoColor=white)
 ![SQLite](https://img.shields.io/badge/SQLite-node%3Asqlite-003B57?logo=sqlite&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-pg-4169E1?logo=postgresql&logoColor=white)
 ![Deploy](https://img.shields.io/badge/deploy-Docker-2496ED?logo=docker&logoColor=white)
 
 Tiba Health is an outpatient clinic in Dar es Salaam. Today the queue is a paper list and phone calls.
 This project replaces both with one system: **Kiswahili-first online booking, a daily queue number, live status tracking for patients, and a real-time front-desk board for staff.** The interface uses Kiswahili (with familiar technical terms such as reference, queue and check-in kept recognisable).
 
-Built as a full-stack portfolio project around the **Next.js App Router + Server Actions + SQLite** stack — zero external services, zero native dependencies, one `npm install` to run.
+Built as a full-stack portfolio project around the **Next.js App Router + Server Actions** stack. It runs out of the box on SQLite with zero external services, and switches to **PostgreSQL (with optional read replicas)** for serverless deployments by setting `DATABASE_URL`.
 
 ---
 
@@ -42,11 +43,14 @@ Example once captured:
 
 ## Demo credentials
 
-| Role  | Email               | Password    |
-| ----- | ------------------- | ----------- |
-| Admin | `admin@tiba.health` | `Tiba@2026` |
+| Role | Email | Password | Can do |
+| ---- | ----- | -------- | ------ |
+| Manager (Meneja) | `admin@tiba.health` | `Tiba@2026` | Everything: appointments, queue, notifications, doctors, departments |
+| Reception (Mapokezi) | `mapokezi@tiba.health` | `Mapokezi@2026` | Appointments, live queue, notifications |
+| Doctor (Daktari) | `daktari@tiba.health` | `Daktari@2026` | Only their own appointments and queue (no notifications, no staff CRUD) |
 
-Seeded from `.env` (`ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME`). Change them before any real deployment.
+Seeded from `.env` (`ADMIN_*`, `RECEPTION_*`, `DOCTOR_*`). Change them before any real deployment.
+The doctor demo account is linked to the first doctor in the database (`admin_users.doctor_id`).
 
 ---
 
@@ -54,17 +58,20 @@ Seeded from `.env` (`ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME`). Change them 
 
 ### For patients
 - **Landing page** with a live "now in the clinic" queue card pulled from the database.
-- **4-step booking wizard**: department → doctor → date & time → details. Taken and past slots are disabled live.
+- **4-step booking wizard**: department → doctor → date & time → details. Only the slots the selected doctor actually works on that weekday are shown; taken and past slots are disabled live, and days off show "Daktari hayupo kwa siku hii".
 - **Instant confirmation**: a short reference (`TB-7KQ4ZP`) plus a daily queue number (`#07`).
 - **Tracking page** at `/appointments/<reference>` with a status timeline, live queue position ("2 patients ahead of you") and automatic refresh every 15 seconds.
 
 ### For clinic staff
-- **Email + password sign-in** with scrypt-hashed passwords and an HMAC-signed HttpOnly session cookie.
+- **Email + password sign-in** with scrypt-hashed passwords and an HMAC-signed HttpOnly session cookie that carries the staff **role** (`manager`, `reception`, `doctor`) and, for doctors, their linked `doctor_id`.
+- **Role-based access control**: navigation items, pages and every Server Action check permissions (`appointments:manage`, `queue:manage`, `staff:manage`, `notifications:manage`). A doctor login is scoped to their own appointments, dashboard KPIs, queue board and CSV export — even forged requests cannot reach other doctors' rows.
 - **Overview dashboard**: today's KPIs (total, waiting, in consultation, completed), today's active queue, 30-day department breakdown, upcoming 7-day count.
-- **Appointments**: filter by date, status or free-text search; move appointments through a validated workflow (check in → start consultation → complete, cancel, no-show).
+- **Appointments**: filter by date, status or free-text search; move appointments through a validated workflow (check in → start consultation → complete, cancel, no-show). Results are **paginated** (10 per page) and the filtered history can be downloaded as **CSV** (`/api/admin/appointments/export`, UTF-8 BOM, RFC 4180 quoting, CSV-injection guard, doctor-scoped).
 - **Live queue board**: "Call next patient", now-serving cards, checked-in waiting list, expected-today check-in table — auto-refreshes every 15 seconds.
-- **Doctors & Departments CRUD**: create, edit, activate/deactivate, delete with referential-integrity protection.
-- **Health endpoint**: `GET /api/health` for uptime probes.
+- **SMS / WhatsApp notifications**: every booking and status change writes a Kiswahili message to an outbox (`notifications` table) and sends it through WhatsApp Cloud API or Beem Africa SMS when gateway keys are set. Without keys the message stays `queued` in **Ujumbe** (`/admin/notifications`) and can be retried from there.
+- **Per-doctor weekday schedules**: each doctor has a Monday–Saturday × slot matrix (`doctor_schedules` table). Unchecked days are days off, new doctors get the clinic default, and both availability and booking validate against the doctor's schedule (Sunday is closed clinic-wide).
+- **Doctors & Departments CRUD**: create, edit, activate/deactivate, delete with referential-integrity protection. The doctors page includes the weekly schedule matrix (manager only).
+- **Health endpoint**: `GET /api/health` for uptime probes (reports the active database dialect).
 
 ### Appointment workflow (state machine)
 
@@ -85,12 +92,12 @@ Rules live in one place (`src/lib/constants.ts`) and are enforced on the server 
 | ------- | ------ | --- |
 | Framework | **Next.js 16** (App Router, Turbopack) | Server Components for data reads, Server Actions for mutations, no separate API tier |
 | UI | **React 19 + TypeScript (strict) + Tailwind CSS 4** | Type-safe UI, theme without extra UI libraries |
-| Database | **SQLite via Node's built-in `node:sqlite`** | Real SQL, transactions and constraints with **zero** database dependencies or ORM download |
-| Auth | `node:crypto` scrypt + HMAC-signed cookie | No auth library; demonstrates hashing, signed tokens, HttpOnly cookies |
+| Database | **SQLite via Node's built-in `node:sqlite`** (default) · **PostgreSQL via `pg`** (serverless) | Real SQL, transactions and constraints; one async `DbDriver` interface runs the same repositories on both engines, with optional read-replica routing |
+| Auth | `node:crypto` scrypt + HMAC-signed cookie + role/permission checks | No auth library; demonstrates hashing, signed tokens, HttpOnly cookies and RBAC |
 | Validation | Hand-written server parsers (`src/lib/validation.ts`) | Every mutation re-validated server-side |
-| Deploy | `output: "standalone"` + multi-stage **Dockerfile** | Minimal image, persistent volume for the database |
+| Deploy | `output: "standalone"` + multi-stage **Dockerfile** | Minimal image, persistent volume for SQLite — or point `DATABASE_URL` at Postgres |
 
-No third-party runtime packages beyond `next`, `react` and `react-dom`.
+The only third-party runtime package beyond `next`, `react` and `react-dom` is `pg` (loaded only when `DATABASE_URL` is set; bundled via `transpilePackages`).
 
 ---
 
@@ -112,12 +119,24 @@ npm run dev        # http://localhost:3000
 | Variable | Default | Purpose |
 | -------- | ------- | ------- |
 | `DATABASE_PATH` | `data/tiba.db` | SQLite file (`:memory:` supported) |
+| `DATABASE_URL` | — | Postgres connection string; when set, Postgres is used instead of SQLite |
+| `DATABASE_READ_URL` | — | Optional Postgres read-replica URL for list/dashboard/CSV reads (falls back to primary) |
+| `DB_POOL_MAX` | `5` | Postgres connection pool size |
 | `AUTH_SECRET` | dev fallback | HMAC secret for session cookies |
-| `ADMIN_NAME` | `Amani Kileo` | Seeded admin display name |
-| `ADMIN_EMAIL` | `admin@tiba.health` | Seeded admin email |
-| `ADMIN_PASSWORD` | `Tiba@2026` | Seeded admin password (hashed with scrypt) |
+| `ADMIN_NAME` | `Amani Kileo` | Seeded manager display name |
+| `ADMIN_EMAIL` | `admin@tiba.health` | Seeded manager email |
+| `ADMIN_PASSWORD` | `Tiba@2026` | Seeded manager password (hashed with scrypt) |
+| `RECEPTION_NAME` / `RECEPTION_EMAIL` / `RECEPTION_PASSWORD` | `Zawadi Mrema` / `mapokezi@tiba.health` / `Mapokezi@2026` | Seeded reception account |
+| `DOCTOR_NAME` / `DOCTOR_EMAIL` / `DOCTOR_PASSWORD` | `Amina Hassan` / `daktari@tiba.health` / `Daktari@2026` | Seeded doctor account (linked to the first doctor) |
+| `NOTIFY_CHANNEL` | `whatsapp` | Notification channel: `whatsapp` or `sms` |
+| `WHATSAPP_ACCESS_TOKEN` | — | Meta WhatsApp Cloud API token (optional) |
+| `WHATSAPP_PHONE_NUMBER_ID` | — | Meta WhatsApp Cloud API phone number ID (optional) |
+| `SMS_API_KEY` | — | Beem Africa SMS API key (optional) |
+| `SMS_SECRET_KEY` | — | Beem Africa SMS secret key (optional) |
+| `SMS_SENDER_ID` | — | Beem Africa sender ID (optional) |
 
 Copy `.env.example` to `.env` and change the secrets before exposing the app.
+Leave the notification gateway variables blank to run in demo mode (messages are queued, not sent).
 
 ---
 
@@ -125,24 +144,32 @@ Copy `.env.example` to `.env` and change the secrets before exposing the app.
 
 ```
 Route (Server Component / Server Action)
-        │  validates input, checks session
+        │  validates input, checks session + role/permission
         ▼
 Repository (src/server/repositories/*)     ← the only place that writes SQL
-        │  prepared statements, BEGIN IMMEDIATE transactions
+        │  `?` placeholders, transactions, optional doctor scoping
         ▼
-Connection (src/server/db/connection.ts)   ← singleton DatabaseSync, WAL, foreign keys
-        ▼
-SQLite file (data/tiba.db)
+Connection (src/server/db/connection.ts)   ← driver selection + init/seed/migrate
+        ├── SqliteDriver  (node:sqlite, WAL, foreign keys, BEGIN IMMEDIATE)
+        └── PostgresDriver (pg Pool, ? → $n, RETURNING id, error normalisation)
+             ├── primary pool  (writes + fresh-read paths)
+             └── replica pool  (queryAllRead / queryOneRead, optional)
 ```
 
 Engineering highlights worth discussing in an interview:
 
+- **One storage interface, two engines**: repositories call an async `DbDriver` (`get/all/run/exec/transaction`). `DATABASE_URL` selects Postgres; otherwise SQLite. The Postgres driver rewrites `?` to `$n`, appends `RETURNING id`, and normalises PG error codes into the same messages (`UNIQUE constraint failed: …`) the UI already handles.
+- **Read replicas**: list, dashboard, queue and CSV reads go through `queryAllRead`/`queryOneRead` (replica pool when `DATABASE_READ_URL` is set); booking → ticket, notifications and status mutations read the primary so they never see stale data.
+- **Per-doctor schedules**: `doctor_schedules(doctor_id, weekday, slots)` with a `UNIQUE(doctor_id, weekday)`; availability and booking both re-read the doctor's slots for that weekday server-side. A one-time migration backfills defaults for existing doctors using a `schema_meta` marker.
+- **Role-based access control**: three roles (`manager`, `reception`, `doctor`) and four permissions in `src/lib/roles.ts`. Enforced in the nav, page guards (`requirePermission`), and every Server Action; doctors are scoped to `session.doctorId` at the query level.
 - **No double-booking**: enforced by `UNIQUE(doctor_id, slot_key)` *and* a pre-check inside the booking transaction.
-- **Atomic queue numbers**: `MAX(queue_number)+1` for the day is computed inside `BEGIN IMMEDIATE … COMMIT`, so concurrent bookings never share a ticket.
+- **Atomic queue numbers**: `MAX(queue_number)+1` for the day is computed inside a transaction, so concurrent bookings never share a ticket.
 - **Clinic-timezone time**: appointments are stored as clinic wall-clock strings; "today" and "now" are derived in `Africa/Dar_es_Salaam` with `Intl.DateTimeFormat`.
-- **Defence in depth**: the admin layout calls `requireAdmin()`, and every admin Server Action calls it again.
-- **Self-seeding**: schema creation + demo data are idempotent, so a fresh clone or container boots straight into a populated demo.
+- **Defence in depth**: the admin layout calls `requireAdmin()`, and every admin Server Action re-checks the session, role/permission and doctor ownership.
+- **Self-seeding + migrations**: schema creation, demo data and idempotent migrations run on first request, so a fresh clone, container or Postgres database boots straight into a populated demo.
 - **Live updates without websockets**: `router.refresh()` on an interval re-renders Server Components with fresh data.
+- **Notification outbox**: status changes insert a row in `notifications` first, then a dispatcher calls the provider; a gateway failure is recorded (`failed` + error) and can be retried from the admin panel without losing the event.
+- **Safe CSV export**: UTF-8 BOM for Excel, RFC 4180 quoting, and formula-injection protection (`=`, `+`, `-`, `@` cells are prefixed with `'`).
 
 More detail: [TECH.md](TECH.md) · [STRUCTURE.md](STRUCTURE.md) · [PRODUCT.md](PRODUCT.md)
 
@@ -152,19 +179,20 @@ More detail: [TECH.md](TECH.md) · [STRUCTURE.md](STRUCTURE.md) · [PRODUCT.md](
 
 ```
 src/
-├─ app/                       # Routes: public site, admin panel, health API
+├─ app/                       # Routes: public site, admin panel, health + CSV API
 │  ├─ page.tsx                # Landing
 │  ├─ book/                   # Booking wizard page
 │  ├─ appointments/[reference]# Ticket + tracking
 │  ├─ admin/login/            # Public login
-│  ├─ admin/(panel)/          # Auth-guarded admin pages (layout + 5 pages)
-│  └─ api/health/             # Liveness probe
+│  ├─ admin/(panel)/          # Auth-guarded admin pages (layout + 6 pages)
+│  └─ api/                    # health probe + admin CSV export
 ├─ components/                # UI: booking wizard, admin shell, site chrome
-├─ lib/                       # constants, dates, validation, password, auth, ui recipes
+├─ lib/                       # constants, dates, validation, password, auth, roles, csv, notifications, ui recipes
 └─ server/
-   ├─ db/                     # schema, connection, seed
-   ├─ repositories/           # SQL data access
-   └─ actions/                # Server Actions (booking, auth, appointments, doctors, departments)
+   ├─ db/                     # driver interface, sqlite + postgres drivers, schema, seed, migrate, connection
+   ├─ repositories/           # SQL data access (appointments, schedules, doctors, departments, users, notifications)
+   ├─ notifications/          # outbox dispatcher + WhatsApp / SMS providers
+   └─ actions/                # Server Actions (booking, auth, appointments, notifications, doctors, departments)
 ```
 
 Full annotated tree and dependency rules: [STRUCTURE.md](STRUCTURE.md).
@@ -194,31 +222,46 @@ npm run build
 DATABASE_PATH=/var/lib/tiba/tiba.db npm start
 ```
 
-### Vercel note
+### Vercel / serverless (Postgres)
 
-The app deploys, but Vercel's filesystem is ephemeral, so the SQLite file will not persist.
-For a serverless target set `DATABASE_PATH=/tmp/tiba.db` for a demo, or swap the repository
-layer to hosted Postgres — the schema and queries are standard SQL.
+Vercel's filesystem is ephemeral, so SQLite will not persist there. Create a Postgres database (Neon, Supabase, RDS, …) and set:
+
+```bash
+DATABASE_URL=postgres://user:password@host:5432/tiba?sslmode=require
+# optional: route list/dashboard/CSV reads to a replica
+DATABASE_READ_URL=postgres://user:password@replica-host:5432/tiba?sslmode=require
+DB_POOL_MAX=5
+```
+
+On first request the app creates the Postgres schema (`SERIAL`, UTC text timestamps, named constraints), seeds demo data and runs migrations — no manual SQL needed. The same queries run on SQLite locally and Postgres in production.
 
 ---
 
 ## Verified
 
 - `npx tsc --noEmit` — passes (strict TypeScript).
-- `npm run lint` — passes.
+- `npm run lint` — passes (no errors or warnings).
 - `npm run build` — production build succeeds; all data routes are dynamic.
 - Smoke-tested end-to-end: department/doctor CRUD, booking, duplicate-slot rejection, invalid status transition rejection, "call next" promotion and dashboard stats aggregation.
-- `GET /api/health` returns `{ "status": "ok", "database": "ok" }`.
+- Notification outbox smoke-tested: queue check-in and "call next" each wrote a Kiswahili message to `notifications` (staying `queued` with "gateway haijawekwa" in demo mode) and `/admin/notifications` rendered it; "Tuma tena" re-ran the dispatcher.
+- Per-doctor schedules smoke-tested: fresh seed created weekday variations (e.g. one doctor off Monday, one off Saturday, one mornings only); existing databases backfill defaults once.
+- Pagination + CSV smoke-tested: 15 seeded appointments page as 2 pages of 10; `/api/admin/appointments/export` returns a 12-column CSV, 401 without a session, and only the doctor's own rows for a doctor login.
+- RBAC smoke-tested: manager reaches doctors/departments/notifications; reception is redirected from staff CRUD but reaches notifications; doctor is redirected from notifications/staff CRUD and sees only their own rows in dashboard, queue, appointments and CSV.
+- `GET /api/health` returns `{ "status": "ok", "database": "ok", "dialect": "sqlite" }`.
 
 ---
 
 ## Roadmap
 
-- SMS / WhatsApp notifications when a patient's status changes.
-- Per-doctor weekday schedules (currently a fixed slot grid).
-- Paginated appointment history and CSV export.
-- Role-based access (reception vs doctor vs manager).
-- Postgres adapter for serverless deployments and read replicas.
+All planned roadmap items are now implemented:
+
+- ✅ SMS / WhatsApp notifications on status changes (`/admin/notifications`, outbox + retry, demo mode without keys)
+- ✅ Per-doctor weekday schedules (`doctor_schedules` table + weekly matrix on `/admin/doctors`)
+- ✅ Paginated appointment history and CSV export (`/admin/appointments` + `/api/admin/appointments/export`)
+- ✅ Role-based access (manager vs reception vs doctor, doctor-scoped data)
+- ✅ Postgres adapter for serverless deployments and read replicas (`DATABASE_URL`, `DATABASE_READ_URL`)
+
+Next ideas: online payment for consultation fees, patient accounts with booking history, multi-branch clinics.
 
 ---
 

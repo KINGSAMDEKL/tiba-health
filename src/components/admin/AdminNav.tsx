@@ -7,23 +7,54 @@ import {
   BuildingIcon,
   CalendarIcon,
   GridIcon,
+  MessageIcon,
   StethoscopeIcon,
 } from "@/components/icons";
+import { hasPermission, type Permission, type Role } from "@/lib/roles";
 
+// `permission: null` = every signed-in staff role can open the page.
 const NAV_ITEMS = [
-  { href: "/admin", label: "Muhtasari", icon: GridIcon, exact: true },
-  { href: "/admin/appointments", label: "Miadi", icon: CalendarIcon, exact: false },
-  { href: "/admin/queue", label: "Foleni", icon: ActivityIcon, exact: false },
-  { href: "/admin/doctors", label: "Madaktari", icon: StethoscopeIcon, exact: false },
-  { href: "/admin/departments", label: "Idara", icon: BuildingIcon, exact: false },
-] as const;
+  { href: "/admin", label: "Muhtasari", icon: GridIcon, exact: true, permission: null },
+  { href: "/admin/appointments", label: "Miadi", icon: CalendarIcon, exact: false, permission: null },
+  { href: "/admin/queue", label: "Foleni", icon: ActivityIcon, exact: false, permission: null },
+  {
+    href: "/admin/notifications",
+    label: "Ujumbe",
+    icon: MessageIcon,
+    exact: false,
+    permission: "notifications:manage",
+  },
+  {
+    href: "/admin/doctors",
+    label: "Madaktari",
+    icon: StethoscopeIcon,
+    exact: false,
+    permission: "staff:manage",
+  },
+  {
+    href: "/admin/departments",
+    label: "Idara",
+    icon: BuildingIcon,
+    exact: false,
+    permission: "staff:manage",
+  },
+] as const satisfies readonly {
+  href: string;
+  label: string;
+  icon: (props: { className?: string }) => React.ReactElement;
+  exact: boolean;
+  permission: Permission | null;
+}[];
 
-export function AdminNav() {
+export function AdminNav({ role }: { role: Role }) {
   const pathname = usePathname();
+  const items = NAV_ITEMS.filter(
+    (item) => item.permission === null || hasPermission(role, item.permission),
+  );
 
   return (
     <nav className="flex gap-1 overflow-x-auto lg:flex-col lg:gap-0.5" aria-label="Usimamizi">
-      {NAV_ITEMS.map((item) => {
+      {items.map((item) => {
         const active = item.exact ? pathname === item.href : pathname.startsWith(item.href);
         return (
           <Link

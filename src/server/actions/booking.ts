@@ -4,26 +4,45 @@ import { revalidatePath } from "next/cache";
 import { SLOT_TIMES } from "@/lib/constants";
 import { isSlotInPast, isValidBookableDate } from "@/lib/dates";
 import { validatePatient } from "@/lib/validation";
+import { notifyAppointment } from "@/server/notifications/dispatch";
 import { getDoctor } from "@/server/repositories/doctors";
-import { SlotTakenError, createAppointment, getBookedTimes } from "@/server/repositories/appointments";
+import {
+  SlotTakenError,
+  createAppointment,
+  getAppointmentById,
+  getBookedTimes,
+} from "@/server/repositories/appointments";
+import { getDoctorSlotsForDate } from "@/server/repositories/schedules";
 
 export type AvailabilityResult =
-  | { ok: true; times: { time: string; available: boolean }[] }
+  | { ok: true; times: { time: string; available: boolean }[]; dayOff: boolean }
   | { ok: false; error: string };
 
-// Called by the booking wizard when a date is picked: returns each slot with
-// its availability, computed from taken times + slots already in the past.
-export async function getAvailabilityAction(doctorId: number, date: string): Promise<AvailabilityResult> {
+// Called by the booking wizard when a date is picked: returns the doctor's
+// own slots for that weekday, each marked available/unavailable from taken
+// times + slots already in the past. Empty `times` means the doctor is off.
+export async function getAvailabilityAction(
+  doctorId: number,
+  date: string,
+): Promise<AvailabilityResult> {
   if (!Number.isInteger(doctorId)) return { ok: false, error: "Daktari si sahihi." };
   if (!isValidBookableDate(date)) return { ok: false, error: "Tafadhali chagua tarehe iliyopo." };
 
-  const doctor = getDoctor(doctorId);
-  if (!doctor || !doctor.is_active) return { ok: false, error: "Daktari huyu hapokei miadi kwa sasa." };
+  const doctor = await getDoctor(doctorId);
+  if (!doctor || !doctor.is_active) {
+    return { ok: false, error: "Daktari huyu hapokei miadi kwa sasa." };
+  }
 
-  const taken = getBookedTimes(doctorId, date);
+  const doctorSlots = await getDoctorSlotsForDate(doctorId, date);
+  if (doctorSlots.length === 0) {
+    return { ok: true, times: [], dayOff: true };
+  }
+
+  const taken = await getBookedTimes(doctorId, date);
   return {
     ok: true,
-    times: SLOT_TIMES.map((time) => ({
+    dayOff: false,
+    times: doctorSlots.map((time) => ({
       time,
       available: !taken.has(time) && !isSlotInPast(date, time),
     })),
@@ -69,13 +88,23 @@ export async function createBookingAction(input: BookingInput): Promise<BookingR
   });
   if (!patient.ok) return { ok: false, error: patient.error };
 
-  const doctor = getDoctor(doctorId);
+  const doctor = await getDoctor(doctorId);
   if (!doctor || !doctor.is_active) {
     return { ok: false, error: "Daktari huyu hapokei miadi kwa sasa." };
   }
 
+  // Per-doctor weekly schedule: the slot must be one the doctor works on
+  // that weekday (never trust the client's slot grid).
+  const doctorSlots = await getDoctorSlotsForDate(doctorId, input.date);
+  if (!doctorSlots.includes(input.time)) {
+    return {
+      ok: false,
+      error: "Daktari hafanyi kazi kwa muda huo. Tafadhali chagua nafasi nyingine.",
+    };
+  }
+
   try {
-    const created = createAppointment({
+    const created = await createAppointment({
       doctorId,
       date: input.date,
       time: input.time,
@@ -83,10 +112,13 @@ export async function createBookingAction(input: BookingInput): Promise<BookingR
       patientPhone: patient.value.patientPhone,
       reason: patient.value.reason,
     });
+    const appointment = await getAppointmentById(created.id);
+    if (appointment) await notifyAppointment(appointment, "booked");
     revalidatePath("/");
     revalidatePath("/admin");
     revalidatePath("/admin/appointments");
     revalidatePath("/admin/queue");
+    revalidatePath("/admin/notifications");
     return { ok: true, reference: created.reference };
   } catch (error) {
     if (error instanceof SlotTakenError) return { ok: false, error: error.message };

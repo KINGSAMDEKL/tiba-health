@@ -2,7 +2,7 @@ import Link from "next/link";
 import { StatusPill } from "@/components/StatusPill";
 import { SubmitButton } from "@/components/SubmitButton";
 import { ArrowRightIcon, SearchIcon } from "@/components/icons";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdmin, scopeDoctorId } from "@/lib/auth";
 import {
   ALLOWED_TRANSITIONS,
   APPOINTMENT_STATUSES,
@@ -11,34 +11,67 @@ import {
   isAppointmentStatus,
 } from "@/lib/constants";
 import { clinicToday, formatDateLong } from "@/lib/dates";
-import { btnPrimary, btnSmall, btnSmallDanger, btnSmallPrimary, card, input } from "@/lib/ui";
-import { listAppointments } from "@/server/repositories/appointments";
+import {
+  btnPrimary,
+  btnSecondary,
+  btnSmall,
+  btnSmallDanger,
+  btnSmallPrimary,
+  card,
+  input,
+} from "@/lib/ui";
+import { listAppointmentsPage } from "@/server/repositories/appointments";
 import { updateStatusAction } from "@/server/actions/appointments";
 
 export const metadata = { title: "Miadi" };
 
+const PAGE_SIZE = 10;
+
 type AppointmentsPageProps = {
-  searchParams: Promise<{ date?: string; status?: string; q?: string }>;
+  searchParams: Promise<{ date?: string; status?: string; q?: string; page?: string }>;
 };
 
 export default async function AdminAppointmentsPage({ searchParams }: AppointmentsPageProps) {
-  await requireAdmin();
-  const { date: dateParam, status: statusParam, q } = await searchParams;
+  const session = await requireAdmin();
+  const scope = scopeDoctorId(session);
+  const { date: dateParam, status: statusParam, q, page: pageParam } = await searchParams;
 
   // No `date` in the URL means "today"; an empty date field means "all dates".
   const date = dateParam === undefined ? clinicToday() : dateParam;
   const status = statusParam && isAppointmentStatus(statusParam) ? statusParam : undefined;
   const query = (q ?? "").trim();
+  const requestedPage = Number(pageParam);
+  const pageNumber = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
 
-  const appointments = listAppointments({
-    date: date || undefined,
-    status,
-    query: query || undefined,
-    limit: 200,
-    order: date ? "asc" : "desc",
-  });
+  const result = await listAppointmentsPage(
+    {
+      date: date || undefined,
+      status,
+      query: query || undefined,
+      doctorId: scope,
+    },
+    pageNumber,
+    PAGE_SIZE,
+  );
 
   const filtered = Boolean(status || query || dateParam !== undefined);
+
+  // Keep filters when paging / exporting.
+  function filterParams(): URLSearchParams {
+    const params = new URLSearchParams();
+    params.set("date", date);
+    if (statusParam) params.set("status", statusParam);
+    if (query) params.set("q", query);
+    return params;
+  }
+
+  function pageHref(target: number): string {
+    const params = filterParams();
+    if (target > 1) params.set("page", String(target));
+    return `/admin/appointments?${params.toString()}`;
+  }
+
+  const exportHref = `/api/admin/appointments/export?${filterParams().toString()}`;
 
   return (
     <div>
@@ -49,15 +82,21 @@ export default async function AdminAppointmentsPage({ searchParams }: Appointmen
           </p>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Miadi</h1>
           <p className="mt-1 text-sm text-slate-500">
-            {appointments.length} appointment{appointments.length === 1 ? "" : "s"}
-            {date ? ` on ${formatDateLong(date)}` : " (siku zote)"}
+            {result.total} miadi
+            {date ? ` · ${formatDateLong(date)}` : " · siku zote"}
             {status ? ` · ${STATUS_META[status].label}` : ""}
+            {scope !== undefined ? " · zako tu" : ""}
           </p>
         </div>
-        <Link href="/book" className={btnPrimary}>
-          Miadi mpya
-          <ArrowRightIcon className="size-4" />
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <a href={exportHref} className={btnSecondary}>
+            Pakua CSV
+          </a>
+          <Link href="/book" className={btnPrimary}>
+            Miadi mpya
+            <ArrowRightIcon className="size-4" />
+          </Link>
+        </div>
       </div>
 
       {/* Chujas */}
@@ -130,14 +169,14 @@ export default async function AdminAppointmentsPage({ searchParams }: Appointmen
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {appointments.length === 0 && (
+              {result.items.length === 0 && (
                 <tr>
                   <td colSpan={6} className="px-4 py-12 text-center text-sm text-slate-500">
                     Hakuna miadi inayolingana na vichujio hivi.
                   </td>
                 </tr>
               )}
-              {appointments.map((appointment) => {
+              {result.items.map((appointment) => {
                 const transitions = ALLOWED_TRANSITIONS[appointment.status];
                 return (
                   <tr key={appointment.id} className="align-top transition hover:bg-slate-50/70">
@@ -205,6 +244,29 @@ export default async function AdminAppointmentsPage({ searchParams }: Appointmen
               })}
             </tbody>
           </table>
+        </div>
+
+        {/* Pagination */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3">
+          <p className="text-xs text-slate-500">
+            Ukurasa {result.page} kati ya {result.pages} · jumla ya miadi {result.total}
+          </p>
+          <div className="flex items-center gap-2">
+            {result.page > 1 ? (
+              <Link href={pageHref(result.page - 1)} className={btnSmall}>
+                Iliyopita
+              </Link>
+            ) : (
+              <span className={`${btnSmall} pointer-events-none opacity-40`}>Iliyopita</span>
+            )}
+            {result.page < result.pages ? (
+              <Link href={pageHref(result.page + 1)} className={btnSmall}>
+                Inayofuata
+              </Link>
+            ) : (
+              <span className={`${btnSmall} pointer-events-none opacity-40`}>Inayofuata</span>
+            )}
+          </div>
         </div>
       </section>
     </div>

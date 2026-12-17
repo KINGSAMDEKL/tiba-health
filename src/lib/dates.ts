@@ -67,6 +67,27 @@ export function isSlotInPast(date: string, time: string): boolean {
   return time <= clinicNowTime();
 }
 
+// UTC timestamp in SQLite's default format ("YYYY-MM-DD HH:MM:SS"). Used as a
+// bound parameter so the same SQL runs on SQLite and Postgres.
+export function utcNow(): string {
+  return new Date().toISOString().slice(0, 19).replace("T", " ");
+}
+
+// Formats a SQLite UTC timestamp ("YYYY-MM-DD HH:MM:SS", from datetime('now'))
+// as clinic local time, for display in the admin panel.
+export function formatClinicTimestamp(value: string | null | undefined): string {
+  if (!value) return "—";
+  const iso = `${value.replace(" ", "T")}Z`;
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: CLINIC_TIME_ZONE,
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(new Date(iso));
+}
+
 export function formatDateLong(date: string): string {
   const d = new Date(`${date}T00:00:00Z`);
   return new Intl.DateTimeFormat("sw", {

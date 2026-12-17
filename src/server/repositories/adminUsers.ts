@@ -1,16 +1,18 @@
-import { getDb } from "@/server/db/connection";
+import { queryOne } from "@/server/db/connection";
+import type { Role } from "@/lib/roles";
 
 export type AdminUser = {
   id: number;
   email: string;
   name: string;
   password_hash: string;
-  role: string;
+  role: Role;
+  doctor_id: number | null;
   created_at: string;
 };
 
-export function findAdminByEmail(email: string): AdminUser | undefined {
-  return getDb()
-    .prepare("SELECT * FROM admin_users WHERE email = ?")
-    .get(email.trim().toLowerCase()) as unknown as AdminUser | undefined;
+export async function findAdminByEmail(email: string): Promise<AdminUser | undefined> {
+  return queryOne<AdminUser>("SELECT * FROM admin_users WHERE email = ?", [
+    email.trim().toLowerCase(),
+  ]);
 }

@@ -1,5 +1,7 @@
-// Database schema. Applied idempotently on every connection start.
-// SQLite "STRICT" tables give us real column type checking.
+// Database schemas for both supported engines. Applied idempotently on every
+// boot. The two files describe the same logical model; Postgres uses SERIAL
+// ids and named constraints (so unique violations can be message-mapped),
+// SQLite uses STRICT tables.
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS departments (
@@ -20,6 +22,16 @@ CREATE TABLE IF NOT EXISTS doctors (
   room          TEXT NOT NULL DEFAULT '',
   is_active     INTEGER NOT NULL DEFAULT 1,
   created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+) STRICT;
+
+-- Per-doctor weekly schedule: one row per working weekday. "slots" is a
+-- comma-separated subset of SLOT_TIMES. A missing weekday means day off.
+CREATE TABLE IF NOT EXISTS doctor_schedules (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  doctor_id INTEGER NOT NULL REFERENCES doctors(id) ON DELETE CASCADE,
+  weekday   INTEGER NOT NULL CHECK (weekday BETWEEN 1 AND 6),
+  slots     TEXT NOT NULL,
+  UNIQUE (doctor_id, weekday)
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS appointments (
@@ -45,11 +57,121 @@ CREATE TABLE IF NOT EXISTS admin_users (
   email         TEXT NOT NULL UNIQUE,
   name          TEXT NOT NULL,
   password_hash TEXT NOT NULL,
-  role          TEXT NOT NULL DEFAULT 'admin',
+  role          TEXT NOT NULL DEFAULT 'manager',
+  doctor_id     INTEGER REFERENCES doctors(id) ON DELETE SET NULL,
   created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+) STRICT;
+
+-- Outbox for SMS / WhatsApp messages triggered by appointment events.
+-- Every status change writes a row first, then the dispatcher tries to send it.
+CREATE TABLE IF NOT EXISTS notifications (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  appointment_id INTEGER NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,
+  channel        TEXT NOT NULL CHECK (channel IN ('sms','whatsapp')),
+  recipient      TEXT NOT NULL,
+  message        TEXT NOT NULL,
+  status         TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','sent','failed')),
+  provider_ref   TEXT NOT NULL DEFAULT '',
+  error          TEXT NOT NULL DEFAULT '',
+  created_at     TEXT NOT NULL DEFAULT (datetime('now')),
+  sent_at        TEXT
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS schema_meta (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS idx_appointments_queue_date ON appointments(queue_date, status);
 CREATE INDEX IF NOT EXISTS idx_appointments_doctor_slot ON appointments(doctor_id, queue_date);
 CREATE INDEX IF NOT EXISTS idx_doctors_department ON doctors(department_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_appointment ON notifications(appointment_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications(created_at);
+CREATE INDEX IF NOT EXISTS idx_doctor_schedules_doctor ON doctor_schedules(doctor_id);
+`;
+
+// Postgres schema. Timestamps stay TEXT in the same UTC format as SQLite
+// ("YYYY-MM-DD HH:MM:SS") so application code and timestamp formatting do not
+// need a second code path.
+export const PG_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS departments (
+  id          SERIAL PRIMARY KEY,
+  name        TEXT NOT NULL,
+  slug        TEXT NOT NULL CONSTRAINT departments_slug_unique UNIQUE,
+  description TEXT NOT NULL DEFAULT '',
+  is_active   INTEGER NOT NULL DEFAULT 1,
+  created_at  TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS'))
+);
+
+CREATE TABLE IF NOT EXISTS doctors (
+  id            SERIAL PRIMARY KEY,
+  name          TEXT NOT NULL,
+  title         TEXT NOT NULL DEFAULT 'Dr.',
+  specialty     TEXT NOT NULL,
+  department_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE RESTRICT,
+  room          TEXT NOT NULL DEFAULT '',
+  is_active     INTEGER NOT NULL DEFAULT 1,
+  created_at    TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS'))
+);
+
+CREATE TABLE IF NOT EXISTS doctor_schedules (
+  id        SERIAL PRIMARY KEY,
+  doctor_id INTEGER NOT NULL REFERENCES doctors(id) ON DELETE CASCADE,
+  weekday   INTEGER NOT NULL CHECK (weekday BETWEEN 1 AND 6),
+  slots     TEXT NOT NULL,
+  CONSTRAINT doctor_schedules_doctor_weekday_unique UNIQUE (doctor_id, weekday)
+);
+
+CREATE TABLE IF NOT EXISTS appointments (
+  id            SERIAL PRIMARY KEY,
+  reference     TEXT NOT NULL CONSTRAINT appointments_reference_unique UNIQUE,
+  patient_name  TEXT NOT NULL,
+  patient_phone TEXT NOT NULL,
+  reason        TEXT NOT NULL DEFAULT '',
+  doctor_id     INTEGER NOT NULL REFERENCES doctors(id) ON DELETE RESTRICT,
+  scheduled_at  TEXT NOT NULL,
+  slot_key      TEXT NOT NULL,
+  queue_number  INTEGER NOT NULL,
+  queue_date    TEXT NOT NULL,
+  status        TEXT NOT NULL DEFAULT 'booked'
+                CHECK (status IN ('booked','checked_in','in_consultation','completed','cancelled','no_show')),
+  created_at    TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS')),
+  updated_at    TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS')),
+  CONSTRAINT appointments_doctor_slot_unique UNIQUE (doctor_id, slot_key)
+);
+
+CREATE TABLE IF NOT EXISTS admin_users (
+  id            SERIAL PRIMARY KEY,
+  email         TEXT NOT NULL CONSTRAINT admin_users_email_unique UNIQUE,
+  name          TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  role          TEXT NOT NULL DEFAULT 'manager',
+  doctor_id     INTEGER REFERENCES doctors(id) ON DELETE SET NULL,
+  created_at    TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS'))
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id             SERIAL PRIMARY KEY,
+  appointment_id INTEGER NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,
+  channel        TEXT NOT NULL CHECK (channel IN ('sms','whatsapp')),
+  recipient      TEXT NOT NULL,
+  message        TEXT NOT NULL,
+  status         TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','sent','failed')),
+  provider_ref   TEXT NOT NULL DEFAULT '',
+  error          TEXT NOT NULL DEFAULT '',
+  created_at     TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS')),
+  sent_at        TEXT
+);
+
+CREATE TABLE IF NOT EXISTS schema_meta (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_appointments_queue_date ON appointments(queue_date, status);
+CREATE INDEX IF NOT EXISTS idx_appointments_doctor_slot ON appointments(doctor_id, queue_date);
+CREATE INDEX IF NOT EXISTS idx_doctors_department ON doctors(department_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_appointment ON notifications(appointment_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications(created_at);
+CREATE INDEX IF NOT EXISTS idx_doctor_schedules_doctor ON doctor_schedules(doctor_id);
 `;

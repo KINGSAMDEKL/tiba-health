@@ -15,7 +15,7 @@ export async function loginAction(_previous: LoginState, formData: FormData): Pr
     return { error: "Tafadhali weka barua pepe na neno la siri." };
   }
 
-  const user = findAdminByEmail(email);
+  const user = await findAdminByEmail(email);
   // Always run the hash comparison path so the response time does not reveal
   // whether the email exists.
   const valid = user ? verifyPassword(password, user.password_hash) : false;
@@ -24,7 +24,13 @@ export async function loginAction(_previous: LoginState, formData: FormData): Pr
   }
 
   await setSessionCookie(
-    createSessionToken({ id: user.id, email: user.email, name: user.name, role: user.role }),
+    createSessionToken({
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      doctorId: user.doctor_id,
+    }),
   );
   redirect("/admin");
 }

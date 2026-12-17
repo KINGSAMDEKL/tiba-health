@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { WEEKDAY_VALUES } from "@/lib/constants";
 import { validateDoctor } from "@/lib/validation";
 import { getIdara } from "@/server/repositories/departments";
 import {
@@ -12,6 +13,12 @@ import {
   setDoctorHai,
   updateDoctor,
 } from "@/server/repositories/doctors";
+import {
+  normalizeSlots,
+  replaceDoctorSchedule,
+  setDefaultDoctorSchedule,
+  type WeekdaySchedule,
+} from "@/server/repositories/schedules";
 
 function backToDoctors(params: { notice?: string; error?: string }): never {
   const query = new URLSearchParams();
@@ -30,13 +37,28 @@ function parseForm(formData: FormData) {
   });
 }
 
+// The schedule matrix posts `slots_<weekday>` checkboxes; a weekday with no
+// checked boxes means the doctor is off that day.
+function parseScheduleForm(formData: FormData): WeekdaySchedule[] {
+  const schedule: WeekdaySchedule[] = [];
+  for (const weekday of WEEKDAY_VALUES) {
+    const raw = formData.getAll(`slots_${weekday}`).map((value) => String(value));
+    const slots = normalizeSlots(raw);
+    if (slots.length > 0) schedule.push({ weekday, slots });
+  }
+  return schedule;
+}
+
 export async function createDoctorAction(formData: FormData): Promise<void> {
-  await requireAdmin();
+  await requirePermission("staff:manage");
   const parsed = parseForm(formData);
   if (!parsed.ok) backToDoctors({ error: parsed.error });
-  if (!getIdara(parsed.value.departmentId)) backToDoctors({ error: "Idara iliyochaguliwa haipo." });
+  if (!(await getIdara(parsed.value.departmentId))) {
+    backToDoctors({ error: "Idara iliyochaguliwa haipo." });
+  }
 
-  createDoctor(parsed.value);
+  const doctorId = await createDoctor(parsed.value);
+  await setDefaultDoctorSchedule(doctorId);
   revalidatePath("/admin");
   revalidatePath("/admin/doctors");
   revalidatePath("/");
@@ -45,29 +67,44 @@ export async function createDoctorAction(formData: FormData): Promise<void> {
 }
 
 export async function updateDoctorAction(formData: FormData): Promise<void> {
-  await requireAdmin();
+  await requirePermission("staff:manage");
   const id = Number(formData.get("id"));
-  if (!Number.isInteger(id) || !getDoctor(id)) backToDoctors({ error: "Daktari hapatikani." });
+  if (!Number.isInteger(id) || !(await getDoctor(id))) backToDoctors({ error: "Daktari hapatikani." });
 
   const parsed = parseForm(formData);
   if (!parsed.ok) backToDoctors({ error: parsed.error });
-  if (!getIdara(parsed.value.departmentId)) backToDoctors({ error: "Idara iliyochaguliwa haipo." });
+  if (!(await getIdara(parsed.value.departmentId))) {
+    backToDoctors({ error: "Idara iliyochaguliwa haipo." });
+  }
 
-  updateDoctor(id, parsed.value);
+  await updateDoctor(id, parsed.value);
   revalidatePath("/admin/doctors");
   revalidatePath("/");
   revalidatePath("/book");
   backToDoctors({ notice: "Daktari amesasishwa." });
 }
 
-export async function toggleDoctorAction(formData: FormData): Promise<void> {
-  await requireAdmin();
+// Saves the per-doctor weekly schedule matrix (weekday x slot checkboxes).
+export async function updateDoctorScheduleAction(formData: FormData): Promise<void> {
+  await requirePermission("staff:manage");
   const id = Number(formData.get("id"));
-  const doctor = Number.isInteger(id) ? getDoctor(id) : undefined;
+  const doctor = Number.isInteger(id) ? await getDoctor(id) : undefined;
+  if (!doctor) backToDoctors({ error: "Daktari hapatikani." });
+
+  await replaceDoctorSchedule(id, parseScheduleForm(formData));
+  revalidatePath("/admin/doctors");
+  revalidatePath("/book");
+  backToDoctors({ notice: `Ratiba ya wiki ya ${doctor.title} ${doctor.name} imehifadhiwa.` });
+}
+
+export async function toggleDoctorAction(formData: FormData): Promise<void> {
+  await requirePermission("staff:manage");
+  const id = Number(formData.get("id"));
+  const doctor = Number.isInteger(id) ? await getDoctor(id) : undefined;
   if (!doctor) backToDoctors({ error: "Daktari hapatikani." });
 
   const nextHai = !doctor.is_active;
-  setDoctorHai(id, nextHai);
+  await setDoctorHai(id, nextHai);
   revalidatePath("/admin/doctors");
   revalidatePath("/");
   revalidatePath("/book");
@@ -77,12 +114,12 @@ export async function toggleDoctorAction(formData: FormData): Promise<void> {
 }
 
 export async function deleteDoctorAction(formData: FormData): Promise<void> {
-  await requireAdmin();
+  await requirePermission("staff:manage");
   const id = Number(formData.get("id"));
   if (!Number.isInteger(id)) backToDoctors({ error: "Daktari hapatikani." });
 
   try {
-    deleteDoctor(id);
+    await deleteDoctor(id);
   } catch (error) {
     backToDoctors({ error: error instanceof Error ? error.message : "Imeshindikana kumfuta daktari." });
   }

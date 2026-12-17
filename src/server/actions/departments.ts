@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { validateIdara } from "@/lib/validation";
 import {
   createIdara,
@@ -31,12 +31,12 @@ function isUniqueViolation(error: unknown): boolean {
 }
 
 export async function createIdaraAction(formData: FormData): Promise<void> {
-  await requireAdmin();
+  await requirePermission("staff:manage");
   const parsed = parseForm(formData);
   if (!parsed.ok) backToIdaras({ error: parsed.error });
 
   try {
-    createIdara(parsed.value);
+    await createIdara(parsed.value);
   } catch (error) {
     if (isUniqueViolation(error)) backToIdaras({ error: "Idara yenye jina kama hili ipo tayari." });
     throw error;
@@ -48,15 +48,15 @@ export async function createIdaraAction(formData: FormData): Promise<void> {
 }
 
 export async function updateIdaraAction(formData: FormData): Promise<void> {
-  await requireAdmin();
+  await requirePermission("staff:manage");
   const id = Number(formData.get("id"));
-  if (!Number.isInteger(id) || !getIdara(id)) backToIdaras({ error: "Idara not found." });
+  if (!Number.isInteger(id) || !(await getIdara(id))) backToIdaras({ error: "Idara not found." });
 
   const parsed = parseForm(formData);
   if (!parsed.ok) backToIdaras({ error: parsed.error });
 
   try {
-    updateIdara(id, parsed.value);
+    await updateIdara(id, parsed.value);
   } catch (error) {
     if (isUniqueViolation(error)) backToIdaras({ error: "Idara yenye jina kama hili ipo tayari." });
     throw error;
@@ -68,13 +68,13 @@ export async function updateIdaraAction(formData: FormData): Promise<void> {
 }
 
 export async function toggleIdaraAction(formData: FormData): Promise<void> {
-  await requireAdmin();
+  await requirePermission("staff:manage");
   const id = Number(formData.get("id"));
-  const department = Number.isInteger(id) ? getIdara(id) : undefined;
+  const department = Number.isInteger(id) ? await getIdara(id) : undefined;
   if (!department) backToIdaras({ error: "Idara not found." });
 
   const nextHai = !department.is_active;
-  setIdaraHai(id, nextHai);
+  await setIdaraHai(id, nextHai);
   revalidatePath("/admin/departments");
   revalidatePath("/");
   revalidatePath("/book");
@@ -84,12 +84,12 @@ export async function toggleIdaraAction(formData: FormData): Promise<void> {
 }
 
 export async function deleteIdaraAction(formData: FormData): Promise<void> {
-  await requireAdmin();
+  await requirePermission("staff:manage");
   const id = Number(formData.get("id"));
   if (!Number.isInteger(id)) backToIdaras({ error: "Idara not found." });
 
   try {
-    deleteIdara(id);
+    await deleteIdara(id);
   } catch (error) {
     backToIdaras({ error: error instanceof Error ? error.message : "Imeshindikana kufuta idara." });
   }

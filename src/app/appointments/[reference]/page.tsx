@@ -27,13 +27,13 @@ export default async function AppointmentPage({
   params: Promise<{ reference: string }>;
 }) {
   const { reference } = await params;
-  const appointment = getAppointmentByReference(decodeURIComponent(reference));
+  const appointment = await getAppointmentByReference(decodeURIComponent(reference));
   if (!appointment) notFound();
 
   const today = clinicToday();
   const isToday = appointment.queue_date === today;
   const isHaiToday = isToday && ACTIVE_STATUSES.includes(appointment.status);
-  const position = isHaiToday ? queuePositionFor(appointment) : null;
+  const position = isHaiToday ? await queuePositionFor(appointment) : null;
   const currentStep = TIMELINE.findIndex((step) => step.status === appointment.status);
   const time = appointment.scheduled_at.slice(11, 16);
 

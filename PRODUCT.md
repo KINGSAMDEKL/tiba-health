@@ -18,8 +18,9 @@ the same patient journey or to the reception desk that serves it.
 | ------- | ---- | ------------------ |
 | **Patient** (public visitor) | Book a consultation without creating an account or calling | Books in under a minute, receives a reference and queue number, can check status from their phone |
 | **Patient already at the clinic** | Know how long until it's their turn | Sees current status and "N patients ahead" without asking reception |
-| **Receptionist** | Manage today's flow efficiently | Checks patients in, calls the next patient, sees who is still expected |
-| **Clinic manager** (same admin account for this scope) | Manage the team and departments, see load | Adds/deactivates doctors, edits departments, views 30-day department breakdown |
+| **Receptionist** (role `reception`) | Manage today's flow efficiently | Checks patients in, calls the next patient, sees who is still expected, can view/retry notifications |
+| **Doctor** (role `doctor`, linked to one doctor record) | See only their own day | Dashboard, appointments, queue board and CSV export are scoped to their own patients; cannot manage staff or view other doctors' bookings |
+| **Clinic manager** (role `manager`) | Manage the team, schedules and departments, see load | Adds/deactivates doctors, edits weekly schedules and departments, views 30-day department breakdown, manages all appointments and notifications |
 
 ## 3. Core user journeys
 
@@ -30,10 +31,12 @@ the same patient journey or to the reception desk that serves it.
 3. **Step 1 — Department**: picks one of the active departments.
 4. **Step 2 — Doctor**: picks one of the active doctors in that department.
 5. **Step 3 — Date & time**: picks a day within the next 14 days (Sundays closed).
-   Available times are fetched from the server for that doctor/day; booked or past slots are disabled.
+   Available times are fetched from the server for that doctor/day **from the doctor's weekly
+   schedule**; booked or past slots are disabled. If the doctor does not work that weekday, the
+   wizard shows "Daktari hayupo kwa siku hii" and asks for another date.
 6. **Step 4 — Details**: full name, phone number, optional reason for visit.
-7. Server validates, checks the slot again, assigns the next queue number for that day,
-   creates the appointment and returns a reference.
+7. Server validates, re-checks the slot against the doctor's schedule, assigns the next queue number
+   for that day, creates the appointment, queues a WhatsApp/SMS message and returns a reference.
 8. Patient is redirected to `/appointments/<reference>`.
 
 ### B. Tracking (public, by reference)
@@ -46,19 +49,33 @@ the same patient journey or to the reception desk that serves it.
 
 ### C. Front desk (admin)
 
-1. Reception signs in at `/admin/login`.
+1. Reception signs in at `/admin/login` (role `reception`); the navigation only shows the pages
+   their role permits.
 2. On `/admin` they see today's KPIs and the active queue.
 3. On `/admin/queue`:
    - **Expected today** (status `booked`) → *Check in* when the patient arrives, or *Cancel*.
    - **Waiting** (status `checked_in`) → *Start consultation* or *No-show* or *Cancel*.
    - **Now serving** (status `in_consultation`) → *Complete* when the visit ends.
    - **Call next patient** promotes the lowest-queue-number checked-in patient to `in_consultation`.
-4. On `/admin/appointments` they can search and filter (date / status / text) and perform the same
-   transitions with full context (reason, phone, reference).
+4. On `/admin/appointments` they can search and filter (date / status / text), page through the
+   history 10 at a time, download the filtered result as CSV, and perform the same transitions with
+   full context (reason, phone, reference).
+5. Every booking and status change creates a Kiswahili WhatsApp/SMS message in **Ujumbe**
+   (`/admin/notifications`), where staff see delivery status and can retry queued messages.
 
-### D. Clinic administration (admin)
+### D. Doctor view (role `doctor`)
 
-- `/admin/doctors`: add, edit, activate/deactivate, delete doctors.
+- Signs in with a doctor account linked to their doctor record.
+- Sees only their own dashboard KPIs, today's queue and appointment history (no doctor filter —
+  it is fixed to them).
+- Can move their own patients through the workflow; cannot manage doctors, departments or
+  notifications, and cannot see or export another doctor's appointments.
+
+### E. Clinic administration (manager only)
+
+- `/admin/doctors`: add, edit, activate/deactivate, delete doctors, and edit each doctor's
+  **weekly schedule** (Monday–Saturday × slot matrix; unchecked = day off, Sunday closed for all).
+  New doctors start with the clinic default (Mon–Sat, all slots).
   A doctor with appointments on record cannot be deleted — deactivate instead.
 - `/admin/departments`: add, edit, activate/deactivate, delete departments.
   A department with doctors cannot be deleted until they are moved or removed.
@@ -68,8 +85,12 @@ the same patient journey or to the reception desk that serves it.
 
 | Rule | Where enforced |
 | ---- | -------------- |
-| Consultation slots are 09:00–11:30 and 14:00–15:30, every 30 minutes (10 slots/day/doctor) | `SLOT_TIMES` in `src/lib/constants.ts` |
+| Consultation slot times are 09:00–11:30 and 14:00–15:30, every 30 minutes (10 slots max per day per doctor) | `SLOT_TIMES` in `src/lib/constants.ts` |
+| Each doctor works only the weekdays and slots in their `doctor_schedules` rows; a missing weekday is a day off; new doctors get the full Mon–Sat default | `getDoctorSlotsForDate()` + `getAvailabilityAction` + `createBookingAction` |
+| Sunday is closed clinic-wide | `isClinicClosed()` in `src/lib/dates.ts` |
 | Booking window: today + next 13 days; closed on Sundays | `bookableDates()` in `src/lib/dates.ts` |
+| Roles: `manager` (all), `reception` (appointments, queue, notifications), `doctor` (own appointments and queue only) | `ROLE_PERMISSIONS` in `src/lib/roles.ts` + `requirePermission` / `scopeDoctorId` |
+| Appointment history is paginated (10 per page); CSV export uses the active filters and is doctor-scoped | `listAppointmentsPage()` + `/api/admin/appointments/export` |
 | Slots in the past cannot be booked | `isSlotInPast()` + re-checked in `createBookingAction` |
 | One appointment per doctor per time slot | `UNIQUE(doctor_id, slot_key)` in the schema |
 | Queue numbers are sequential per day across the clinic, starting at 1 | `createAppointment()` transaction |
@@ -98,20 +119,23 @@ cancelled   no_show / cancelled  cancelled
 - Friendly 404 page.
 
 ### Admin panel
-- Signed-cookie login (scrypt password verification, 12-hour session), sign-out.
-- Overview: 4 KPI cards, today's active queue, 30-day appointments per department (bar list), upcoming 7 days.
-- Appointments: filters (date incl. "all dates", status, text search), validated transition buttons per row.
-- Live queue: call next, now serving, waiting, expected, auto-refresh 15 s.
-- Doctors & Departments: full CRUD with business-rule protection and inline notices.
-- `/api/health` liveness endpoint.
+- Signed-cookie login (scrypt password verification, 12-hour session), sign-out, three seeded roles
+  (manager, reception, doctor) with permission-aware navigation.
+- Overview: 4 KPI cards, today's active queue, 30-day appointments per department (bar list), upcoming 7 days — doctor accounts see only their own numbers.
+- Appointments: filters (date incl. "all dates", status, text search), validated transition buttons per row, pagination (10 per page) and CSV export of the filtered history.
+- Live queue: call next, now serving, waiting, expected, auto-refresh 15 s; doctors are locked to their own queue.
+- Doctors & Departments: full CRUD with business-rule protection and inline notices; doctors page includes the per-doctor weekly schedule matrix.
+- Notifications (Ujumbe): outbox of WhatsApp/SMS messages with gateway status, delivery state and retry for queued/failed messages.
+- `/api/health` liveness endpoint reporting the active database dialect.
+- Database: SQLite by default; PostgreSQL (with optional read replica) when `DATABASE_URL` is configured.
 
 ## 6. Deliberate non-goals (current scope)
 
 - Real payments and insurance billing.
 - Patient accounts, medical records or prescriptions — this is a scheduling/queue product, not an EMR.
-- SMS/email delivery (noted in roadmap).
 - Multi-branch or multi-tenant clinics.
-- Per-weekday doctor rosters and time-off calendars (fixed slot grid for now).
+- Full leave-management calendars (single day off per weekday is the unit; no date-specific holidays yet).
+- Background job infrastructure (notifications are dispatched inline, best-effort).
 
 Keeping these out is intentional: the goal is a **small but complete and explainable** product.
 
@@ -125,13 +149,21 @@ Keeping these out is intentional: the goal is a **small but complete and explain
 
 ## 8. Roadmap
 
+**Shipped ✅**
+- SMS/WhatsApp status notifications via an outbox (WhatsApp Cloud API / Beem Africa SMS).
+- Paginated appointment history and CSV export.
+- Per-doctor weekday schedules and day-off handling.
+- Role-based access (manager, reception, doctor) with doctor-scoped data.
+- Postgres adapter with optional read replicas for serverless deployments.
+
 **Next**
-- SMS/WhatsApp status notifications.
-- Paginated history and CSV export for appointments.
-- Per-doctor weekday schedules and time-off days.
+- Background worker/cron for notification retries with backoff.
+- Date-specific leave/holidays on top of weekly schedules.
+- Automated tests (repository tests on in-memory SQLite + Playwright E2E).
+- Waiting-time analytics with charts.
 
 **Later**
-- Staff roles (reception, doctor, manager) with scoped permissions.
-- Postgres adapter so the same repositories work on serverless infrastructure.
-- Waiting-time analytics with charts.
-- Multi-clinic support.
+- Multi-clinic support (tenant scoping).
+- Patient lookup by phone / optional patient accounts.
+- Public REST API for kiosks and integrations.
+- Audit log and admin user management UI (create/disable staff accounts).

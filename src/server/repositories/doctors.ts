@@ -1,4 +1,4 @@
-import { getDb } from "@/server/db/connection";
+import { execute, queryAllRead, queryOne } from "@/server/db/connection";
 import type { DoctorInput } from "@/lib/validation";
 
 export type Doctor = {
@@ -23,46 +23,47 @@ const WITH_DEPARTMENT = `
   JOIN departments dep ON dep.id = d.department_id
 `;
 
-export function listDoctorsWithIdara(includeImezimwa = false): DoctorWithIdara[] {
+export async function listDoctorsWithIdara(includeImezimwa = false): Promise<DoctorWithIdara[]> {
   const where = includeImezimwa ? "" : "WHERE d.is_active = 1";
-  return getDb()
-    .prepare(`${WITH_DEPARTMENT} ${where} ORDER BY dep.name COLLATE NOCASE, d.name COLLATE NOCASE`)
-    .all() as unknown as DoctorWithIdara[];
+  return queryAllRead<DoctorWithIdara>(
+    `${WITH_DEPARTMENT} ${where} ORDER BY LOWER(dep.name), LOWER(d.name)`,
+  );
 }
 
-export function getDoctor(id: number): DoctorWithIdara | undefined {
-  return getDb()
-    .prepare(`${WITH_DEPARTMENT} WHERE d.id = ?`)
-    .get(id) as unknown as DoctorWithIdara | undefined;
+export async function getDoctor(id: number): Promise<DoctorWithIdara | undefined> {
+  return queryOne<DoctorWithIdara>(`${WITH_DEPARTMENT} WHERE d.id = ?`, [id]);
 }
 
-export function createDoctor(input: DoctorInput): number {
-  const result = getDb()
-    .prepare("INSERT INTO doctors (name, title, specialty, department_id, room) VALUES (?, ?, ?, ?, ?)")
-    .run(input.name, input.title, input.specialty, input.departmentId, input.room);
-  return Number(result.lastInsertRowid);
+export async function createDoctor(input: DoctorInput): Promise<number> {
+  const result = await execute(
+    "INSERT INTO doctors (name, title, specialty, department_id, room) VALUES (?, ?, ?, ?, ?)",
+    [input.name, input.title, input.specialty, input.departmentId, input.room],
+  );
+  return result.lastInsertId;
 }
 
-export function updateDoctor(id: number, input: DoctorInput): void {
-  getDb()
-    .prepare("UPDATE doctors SET name = ?, title = ?, specialty = ?, department_id = ?, room = ? WHERE id = ?")
-    .run(input.name, input.title, input.specialty, input.departmentId, input.room, id);
+export async function updateDoctor(id: number, input: DoctorInput): Promise<void> {
+  await execute(
+    "UPDATE doctors SET name = ?, title = ?, specialty = ?, department_id = ?, room = ? WHERE id = ?",
+    [input.name, input.title, input.specialty, input.departmentId, input.room, id],
+  );
 }
 
-export function setDoctorHai(id: number, active: boolean): void {
-  getDb().prepare("UPDATE doctors SET is_active = ? WHERE id = ?").run(active ? 1 : 0, id);
+export async function setDoctorHai(id: number, active: boolean): Promise<void> {
+  await execute("UPDATE doctors SET is_active = ? WHERE id = ?", [active ? 1 : 0, id]);
 }
 
-export function countAppointmentsForDoctor(id: number): number {
-  const row = getDb().prepare("SELECT COUNT(*) AS count FROM appointments WHERE doctor_id = ?").get(id) as {
-    count: number;
-  };
-  return Number(row.count);
+export async function countAppointmentsForDoctor(id: number): Promise<number> {
+  const row = await queryOne<{ count: number }>(
+    "SELECT COUNT(*) AS count FROM appointments WHERE doctor_id = ?",
+    [id],
+  );
+  return Number(row?.count ?? 0);
 }
 
-export function deleteDoctor(id: number): void {
-  if (countAppointmentsForDoctor(id) > 0) {
+export async function deleteDoctor(id: number): Promise<void> {
+  if ((await countAppointmentsForDoctor(id)) > 0) {
     throw new Error("This doctor has appointments on record. Zima the doctor instead of deleting.");
   }
-  getDb().prepare("DELETE FROM doctors WHERE id = ?").run(id);
+  await execute("DELETE FROM doctors WHERE id = ?", [id]);
 }

@@ -1,15 +1,17 @@
-import { getDb } from "@/server/db/connection";
+import { databaseDialect, queryOne } from "@/server/db/connection";
 
 export const dynamic = "force-dynamic";
 
 // Simple liveness probe for uptime checks / container orchestrators.
 export async function GET() {
   try {
-    const row = getDb().prepare("SELECT 1 AS ok").get() as { ok: number } | undefined;
+    const row = await queryOne<{ ok: number }>("SELECT 1 AS ok");
+    const dialect = await databaseDialect();
     return Response.json(
       {
         status: "ok",
         database: row?.ok === 1 ? "ok" : "error",
+        dialect,
         service: "tiba-health",
         time: new Date().toISOString(),
       },

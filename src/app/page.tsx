@@ -13,7 +13,7 @@ import {
   TicketIcon,
   UsersIcon,
 } from "@/components/icons";
-import { ACTIVE_STATUSES } from "@/lib/constants";
+import { ACTIVE_STATUSES, SLOT_TIMES } from "@/lib/constants";
 import { clinicToday } from "@/lib/dates";
 import { btnPrimary, btnSecondary, card, eyebrow, sectionTitle } from "@/lib/ui";
 import { getQueueForDate, statsForDate } from "@/server/repositories/appointments";
@@ -30,12 +30,12 @@ const DEPT_COLORS = [
   "bg-rose-100 text-rose-700",
 ];
 
-export default function HomePage() {
+export default async function HomePage() {
   const today = clinicToday();
-  const departments = listIdarasWithCounts();
-  const doctors = listDoctorsWithIdara();
-  const stats = statsForDate(today);
-  const todayQueue = getQueueForDate(today).filter((a) =>
+  const departments = await listIdarasWithCounts();
+  const doctors = await listDoctorsWithIdara();
+  const stats = await statsForDate(today);
+  const todayQueue = (await getQueueForDate(today)).filter((a) =>
     (ACTIVE_STATUSES as string[]).includes(a.status),
   );
 
@@ -160,7 +160,7 @@ export default function HomePage() {
               { icon: BuildingIcon, value: departments.length, label: "Idara" },
               { icon: UsersIcon, value: doctors.length, label: "Madaktari kwenye timu" },
               { icon: CalendarIcon, value: stats.total, label: "Miadi yaliyowekwa leo" },
-              { icon: ClockIcon, value: 10, label: "Nafasi za uchunguzi kwa daktari" },
+              { icon: ClockIcon, value: SLOT_TIMES.length, label: "Nafasi za uchunguzi kwa daktari" },
             ].map((item) => (
               <div key={item.label} className="flex items-center gap-4 py-7 pl-1 sm:pl-4">
                 <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700">

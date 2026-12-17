@@ -64,3 +64,22 @@ export const TRANSITION_LABELS: Partial<Record<AppointmentStatus, string>> = {
 
 // Statuses that mean "the patient is still expected / being served today".
 export const ACTIVE_STATUSES: AppointmentStatus[] = ["booked", "checked_in", "in_consultation"];
+
+// Working week for per-doctor schedules (Sunday is always closed clinic-wide).
+export const WEEKDAYS = [
+  { value: 1, label: "Jumatatu", short: "Jmt" },
+  { value: 2, label: "Jumanne", short: "Jmn" },
+  { value: 3, label: "Jumatano", short: "Jtn" },
+  { value: 4, label: "Alhamisi", short: "Alh" },
+  { value: 5, label: "Ijumaa", short: "Iju" },
+  { value: 6, label: "Jumamosi", short: "Jms" },
+] as const;
+
+export const WEEKDAY_VALUES = WEEKDAYS.map((day) => day.value);
+
+// A doctor with no customised schedule works every weekday on every slot.
+export const DEFAULT_SCHEDULE_SLOTS: readonly string[] = SLOT_TIMES;
+
+export function weekdayLabel(value: number): string {
+  return WEEKDAYS.find((day) => day.value === value)?.label ?? `Siku ${value}`;
+}

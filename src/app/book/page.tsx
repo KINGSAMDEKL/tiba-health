@@ -17,8 +17,8 @@ type BookPageProps = {
 export default async function BookPage({ searchParams }: BookPageProps) {
   const { dept } = await searchParams;
 
-  const departments = listIdarasWithCounts();
-  const doctors = listDoctorsWithIdara();
+  const departments = await listIdarasWithCounts();
+  const doctors = await listDoctorsWithIdara();
 
   const initialIdaraId = departments.find((d) => d.slug === dept)?.id;
 

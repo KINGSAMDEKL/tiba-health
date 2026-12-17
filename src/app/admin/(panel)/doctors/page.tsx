@@ -1,6 +1,7 @@
 import { SubmitButton } from "@/components/SubmitButton";
 import { PlusIcon } from "@/components/icons";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { SLOT_TIMES, WEEKDAYS } from "@/lib/constants";
 import {
   btnSmall,
   btnSmallDanger,
@@ -14,9 +15,11 @@ import {
   deleteDoctorAction,
   toggleDoctorAction,
   updateDoctorAction,
+  updateDoctorScheduleAction,
 } from "@/server/actions/doctors";
 import { listIdarasWithCounts } from "@/server/repositories/departments";
 import { listDoctorsWithIdara } from "@/server/repositories/doctors";
+import { listSchedulesGrouped } from "@/server/repositories/schedules";
 
 export const metadata = { title: "Madaktari" };
 
@@ -25,11 +28,14 @@ type DoctorsPageProps = {
 };
 
 export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProps) {
-  await requireAdmin();
+  await requirePermission("staff:manage");
   const { notice, error } = await searchParams;
 
-  const doctors = listDoctorsWithIdara(true);
-  const departments = listIdarasWithCounts(true).filter((department) => department.is_active);
+  const doctors = await listDoctorsWithIdara(true);
+  const departments = (await listIdarasWithCounts(true)).filter(
+    (department) => department.is_active,
+  );
+  const schedules = await listSchedulesGrouped();
   const activeCount = doctors.filter((doctor) => doctor.is_active).length;
 
   return (
@@ -264,6 +270,68 @@ export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProp
                 <div className="sm:col-span-2 lg:col-span-6">
                   <SubmitButton className={btnSmallPrimary} pendingText="Inahifadhi...">
                     Hifadhi mabadiliko
+                  </SubmitButton>
+                </div>
+              </form>
+            </details>
+
+            <details className="mt-3">
+              <summary className="cursor-pointer text-xs font-semibold text-emerald-700 hover:underline">
+                Ratiba ya wiki
+              </summary>
+              <form
+                action={updateDoctorScheduleAction}
+                className="mt-3 border-t border-slate-100 pt-4"
+              >
+                <input type="hidden" name="id" value={doctor.id} />
+                <p className="text-xs text-slate-500">
+                  Weka alama kwenye nyakati anazofanya kazi daktari. Siku isiyo na alama yoyote ni
+                  mapumziko. Jumapili kliniki imefungwa kwa wote.
+                </p>
+                <div className="mt-3 overflow-x-auto">
+                  <table className="w-full min-w-[720px] border-separate border-spacing-y-1 text-left">
+                    <thead>
+                      <tr className="text-[10px] uppercase tracking-wider text-slate-400">
+                        <th className="w-24 pb-1 pr-3 font-semibold">Siku</th>
+                        {SLOT_TIMES.map((slot) => (
+                          <th key={slot} className="pb-1 text-center font-mono font-semibold">
+                            {slot}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {WEEKDAYS.map((day) => {
+                        const daySlots = schedules.get(doctor.id)?.get(day.value) ?? [];
+                        return (
+                          <tr key={day.value} className="bg-slate-50/70">
+                            <th className="rounded-l-lg px-3 py-2 text-xs font-semibold text-slate-700">
+                              {day.label}
+                            </th>
+                            {SLOT_TIMES.map((slot, slotIndex) => (
+                              <td
+                                key={slot}
+                                className={`text-center ${slotIndex === SLOT_TIMES.length - 1 ? "rounded-r-lg" : ""}`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  name={`slots_${day.value}`}
+                                  value={slot}
+                                  defaultChecked={daySlots.includes(slot)}
+                                  aria-label={`${day.label} ${slot}`}
+                                  className="size-4 accent-emerald-600"
+                                />
+                              </td>
+                            ))}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="mt-3">
+                  <SubmitButton className={btnSmallPrimary} pendingText="Inahifadhi...">
+                    Hifadhi ratiba
                   </SubmitButton>
                 </div>
               </form>

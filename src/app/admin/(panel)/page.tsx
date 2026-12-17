@@ -8,7 +8,7 @@ import {
   ClockIcon,
   UsersIcon,
 } from "@/components/icons";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdmin, scopeDoctorId } from "@/lib/auth";
 import { ACTIVE_STATUSES } from "@/lib/constants";
 import { clinicToday, formatDateLong } from "@/lib/dates";
 import { btnSecondary, card } from "@/lib/ui";
@@ -23,13 +23,19 @@ export const metadata = { title: "Muhtasari wa usimamizi" };
 
 export default async function AdminDashboardPage() {
   const session = await requireAdmin();
+  // A doctor login only sees their own appointments and queue.
+  const scope = scopeDoctorId(session);
+
   const today = clinicToday();
-  const stats = statsForDate(today);
-  const queue = getQueueForDate(today);
+  const [stats, queue, breakdown, upcoming] = await Promise.all([
+    statsForDate(today, scope),
+    getQueueForDate(today, scope),
+    departmentBreakdown(30, scope),
+    upcomingCount(7, scope),
+  ]);
+
   const active = queue.filter((a) => (ACTIVE_STATUSES as string[]).includes(a.status));
-  const breakdown = departmentBreakdown(30);
   const maxCount = Math.max(1, ...breakdown.map((item) => item.count));
-  const upcoming = upcomingCount(7);
   const firstName = session.name.split(" ")[0];
 
   const kpis = [
@@ -73,7 +79,10 @@ export default async function AdminDashboardPage() {
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
             Karibu tena, {firstName}
           </h1>
-          <p className="mt-1 text-sm text-slate-500">{formatDateLong(today)} · clinic local time</p>
+          <p className="mt-1 text-sm text-slate-500">
+            {formatDateLong(today)} · clinic local time
+            {scope !== undefined ? " · miadi zako tu" : ""}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <Link href="/book" className={btnSecondary}>
