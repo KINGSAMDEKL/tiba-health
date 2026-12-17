@@ -1,0 +1,55 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { LoginForm } from "@/components/admin/LoginForm";
+import { PulseIcon } from "@/components/icons";
+import { getSession } from "@/lib/auth";
+import { card } from "@/lib/ui";
+
+export const dynamic = "force-dynamic";
+
+export const metadata = { title: "Staff sign in" };
+
+export default async function AdminLoginPage() {
+  const session = await getSession();
+  if (session) redirect("/admin");
+
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
+      <div className="w-full max-w-md">
+        <Link href="/" className="flex items-center justify-center gap-2.5">
+          <span className="grid size-10 place-items-center rounded-xl bg-emerald-600 text-white shadow-sm">
+            <PulseIcon className="size-5" />
+          </span>
+          <span className="text-xl font-bold tracking-tight text-slate-900">
+            Tiba<span className="text-emerald-600">.</span>
+          </span>
+        </Link>
+
+        <div className={`${card} mt-8 p-6 sm:p-8`}>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900">Clinic staff sign in</h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Access the admin panel to manage appointments, the live queue and the team.
+          </p>
+
+          <div className="mt-6">
+            <LoginForm />
+          </div>
+
+          <div className="mt-6 rounded-xl border border-emerald-100 bg-emerald-50/70 px-4 py-3 text-xs leading-relaxed text-emerald-900">
+            <p className="font-semibold">Demo credentials</p>
+            <p className="mt-1 font-mono">admin@tiba.health</p>
+            <p className="font-mono">Tiba@2026</p>
+          </div>
+        </div>
+
+        <p className="mt-6 text-center text-xs text-slate-500">
+          Patient?{" "}
+          <Link href="/book" className="font-semibold text-emerald-700 hover:underline">
+            Book an appointment
+          </Link>{" "}
+          instead.
+        </p>
+      </div>
+    </div>
+  );
+}

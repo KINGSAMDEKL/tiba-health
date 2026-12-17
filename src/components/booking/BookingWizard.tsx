@@ -1,0 +1,502 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
+import { CheckIcon, ClockIcon, TicketIcon } from "@/components/icons";
+import { dateChip } from "@/lib/dates";
+import { btnPrimary, btnSecondary, card, input, label as labelClass } from "@/lib/ui";
+import { createBookingAction, getAvailabilityAction } from "@/server/actions/booking";
+
+export type WizardDepartment = {
+  id: number;
+  name: string;
+  slug: string;
+  description: string;
+  doctor_count: number;
+};
+
+export type WizardDoctor = {
+  id: number;
+  name: string;
+  title: string;
+  specialty: string;
+  room: string;
+  department_id: number;
+};
+
+type Slot = { time: string; available: boolean };
+
+const STEPS = ["Department", "Doctor", "Date & time", "Your details"] as const;
+
+export function BookingWizard({
+  departments,
+  doctors,
+  dates,
+  initialDepartmentId,
+}: {
+  departments: WizardDepartment[];
+  doctors: WizardDoctor[];
+  dates: string[];
+  initialDepartmentId?: number;
+}) {
+  const router = useRouter();
+
+  const [step, setStep] = useState(initialDepartmentId ? 2 : 1);
+  const [departmentId, setDepartmentId] = useState<number | null>(initialDepartmentId ?? null);
+  const [doctorId, setDoctorId] = useState<number | null>(null);
+  const [date, setDate] = useState("");
+  const [time, setTime] = useState("");
+
+  const [times, setTimes] = useState<Slot[]>([]);
+  const [slotsState, setSlotsState] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [slotError, setSlotError] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  const [patientName, setPatientName] = useState("");
+  const [patientPhone, setPatientPhone] = useState("");
+  const [reason, setReason] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState("");
+
+  const selectedDepartment = departments.find((d) => d.id === departmentId);
+  const selectedDoctor = doctors.find((d) => d.id === doctorId);
+  const departmentDoctors = doctors.filter((d) => d.department_id === departmentId);
+
+  // Load slot availability whenever the doctor or date changes on step 3.
+  // Loading state is set by the event handlers that trigger a new request.
+  useEffect(() => {
+    if (step !== 3 || !doctorId || !date) return;
+    let cancelled = false;
+
+    getAvailabilityAction(doctorId, date)
+      .then((result) => {
+        if (cancelled) return;
+        if (result.ok) {
+          setTimes(result.times);
+          setSlotsState("ready");
+        } else {
+          setSlotError(result.error);
+          setSlotsState("error");
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setSlotError("Could not load available times. Please try again.");
+        setSlotsState("error");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [step, doctorId, date, refreshKey]);
+
+  function canContinue(): boolean {
+    if (step === 1) return departmentId !== null;
+    if (step === 2) return doctorId !== null;
+    if (step === 3) return date !== "" && time !== "";
+    return true;
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!doctorId || !date || !time || submitting) return;
+
+    setSubmitting(true);
+    setFormError("");
+    try {
+      const result = await createBookingAction({
+        doctorId,
+        date,
+        time,
+        patientName,
+        patientPhone,
+        reason,
+      });
+      if (!result.ok) {
+        setFormError(result.error);
+        setSubmitting(false);
+        setSlotsState("loading");
+        setRefreshKey((key) => key + 1);
+        return;
+      }
+      router.push(`/appointments/${result.reference}`);
+    } catch {
+      setFormError("Something went wrong. Please try again.");
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className={card}>
+      {/* Stepper */}
+      <ol className="grid grid-cols-4 border-b border-slate-100">
+        {STEPS.map((title, index) => {
+          const number = index + 1;
+          const isDone = number < step;
+          const isCurrent = number === step;
+          return (
+            <li
+              key={title}
+              className={`flex items-center gap-2.5 border-b-2 px-3 py-4 sm:px-5 ${
+                isCurrent
+                  ? "border-emerald-600"
+                  : isDone
+                    ? "border-emerald-200"
+                    : "border-transparent"
+              }`}
+              aria-current={isCurrent ? "step" : undefined}
+            >
+              <span
+                className={`grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold ${
+                  isDone
+                    ? "bg-emerald-600 text-white"
+                    : isCurrent
+                      ? "bg-emerald-50 text-emerald-700 ring-2 ring-emerald-600"
+                      : "bg-slate-100 text-slate-500"
+                }`}
+              >
+                {isDone ? <CheckIcon className="size-3.5" /> : number}
+              </span>
+              <span
+                className={`hidden text-sm font-semibold sm:block ${
+                  isCurrent ? "text-slate-900" : "text-slate-500"
+                }`}
+              >
+                {title}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+
+      <div className="p-5 sm:p-7">
+        {/* Step 1: department */}
+        {step === 1 && (
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">Which department do you need?</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              You can change this later by going back.
+            </p>
+            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+              {departments.map((department) => {
+                const selected = departmentId === department.id;
+                return (
+                  <button
+                    key={department.id}
+                    type="button"
+                    onClick={() => {
+                      setDepartmentId(department.id);
+                      setDoctorId(null);
+                      setDate("");
+                      setTime("");
+                      setTimes([]);
+                      setSlotsState("idle");
+                      setSlotError("");
+                    }}
+                    className={`rounded-xl border p-4 text-left transition ${
+                      selected
+                        ? "border-emerald-600 bg-emerald-50/60 ring-2 ring-emerald-600/20"
+                        : "border-slate-200 bg-white hover:border-emerald-300"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900">{department.name}</span>
+                      {selected && <CheckIcon className="size-4 shrink-0 text-emerald-600" />}
+                    </div>
+                    <p className="mt-1 text-sm text-slate-600">{department.description}</p>
+                    <p className="mt-2 text-xs font-medium text-slate-400">
+                      {department.doctor_count}{" "}
+                      {department.doctor_count === 1 ? "doctor" : "doctors"}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Step 2: doctor */}
+        {step === 2 && (
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">Choose a doctor</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              {selectedDepartment?.name} · availability updates live.
+            </p>
+            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+              {departmentDoctors.map((doctor) => {
+                const selected = doctorId === doctor.id;
+                return (
+                  <button
+                    key={doctor.id}
+                    type="button"
+                    onClick={() => {
+                      setDoctorId(doctor.id);
+                      setDate("");
+                      setTime("");
+                      setTimes([]);
+                      setSlotsState("idle");
+                      setSlotError("");
+                    }}
+                    className={`flex items-start gap-3 rounded-xl border p-4 text-left transition ${
+                      selected
+                        ? "border-emerald-600 bg-emerald-50/60 ring-2 ring-emerald-600/20"
+                        : "border-slate-200 bg-white hover:border-emerald-300"
+                    }`}
+                  >
+                    <span className="grid size-10 shrink-0 place-items-center rounded-full bg-slate-100 text-xs font-bold text-slate-700">
+                      {doctor.name
+                        .split(" ")
+                        .map((part) => part.charAt(0))
+                        .slice(0, 2)
+                        .join("")}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-bold text-slate-900">
+                        {doctor.title} {doctor.name}
+                      </span>
+                      <span className="block text-sm text-emerald-700">{doctor.specialty}</span>
+                      <span className="mt-1 block text-xs text-slate-500">Room {doctor.room}</span>
+                    </span>
+                    {selected && <CheckIcon className="size-4 shrink-0 text-emerald-600" />}
+                  </button>
+                );
+              })}
+              {departmentDoctors.length === 0 && (
+                <p className="text-sm text-slate-500">
+                  No doctors are active in this department yet. Please pick another department.
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Step 3: date & time */}
+        {step === 3 && (
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">Pick a day and time</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              {selectedDoctor?.title} {selectedDoctor?.name} · {selectedDoctor?.specialty}
+            </p>
+
+            <div className="mt-5 flex gap-2 overflow-x-auto pb-2">
+              {dates.map((item) => {
+                const chip = dateChip(item);
+                const selected = date === item;
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => {
+                      setDate(item);
+                      setTime("");
+                      setTimes([]);
+                      setSlotsState("loading");
+                      setSlotError("");
+                    }}
+                    className={`flex min-w-[72px] flex-col items-center rounded-xl border px-3 py-2.5 transition ${
+                      selected
+                        ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
+                        : "border-slate-200 bg-white text-slate-700 hover:border-emerald-300"
+                    }`}
+                  >
+                    <span
+                      className={`text-[11px] font-semibold uppercase ${
+                        selected ? "text-emerald-100" : "text-slate-400"
+                      }`}
+                    >
+                      {chip.isToday ? "Today" : chip.weekday}
+                    </span>
+                    <span className="text-lg font-bold leading-tight">{chip.day}</span>
+                    <span className={`text-[11px] ${selected ? "text-emerald-100" : "text-slate-400"}`}>
+                      {chip.month}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {date === "" ? (
+              <p className="mt-6 rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-500">
+                Choose a date above to see available times.
+              </p>
+            ) : slotsState === "loading" ? (
+              <div className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-5" aria-label="Loading times">
+                {Array.from({ length: 10 }).map((_, index) => (
+                  <div key={index} className="h-11 animate-pulse rounded-xl bg-slate-100" />
+                ))}
+              </div>
+            ) : slotsState === "error" ? (
+              <p className="mt-6 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{slotError}</p>
+            ) : (
+              <div className="mt-6">
+                <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  <ClockIcon className="size-3.5" /> Available times
+                </p>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                  {times.map((slot) => {
+                    const selected = time === slot.time;
+                    return (
+                      <button
+                        key={slot.time}
+                        type="button"
+                        disabled={!slot.available}
+                        onClick={() => setTime(slot.time)}
+                        title={slot.available ? undefined : "Already booked or in the past"}
+                        className={`rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${
+                          selected
+                            ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
+                            : slot.available
+                              ? "border-slate-200 bg-white text-slate-700 hover:border-emerald-300"
+                              : "cursor-not-allowed border-slate-100 bg-slate-50 text-slate-300 line-through"
+                        }`}
+                      >
+                        {slot.time}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Step 4: details */}
+        {step === 4 && (
+          <form onSubmit={handleSubmit}>
+            <h2 className="text-lg font-bold text-slate-900">Your details</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              We only ask for what the clinic needs at check-in.
+            </p>
+
+            <div className="mt-5 grid gap-5 lg:grid-cols-[1fr_260px]">
+              <div className="space-y-4">
+                <div>
+                  <label htmlFor="patientName" className={labelClass}>
+                    Full name
+                  </label>
+                  <input
+                    id="patientName"
+                    value={patientName}
+                    onChange={(event) => setPatientName(event.target.value)}
+                    required
+                    minLength={2}
+                    maxLength={80}
+                    placeholder="e.g. Rehema Msuya"
+                    className={input}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="patientPhone" className={labelClass}>
+                    Phone number
+                  </label>
+                  <input
+                    id="patientPhone"
+                    value={patientPhone}
+                    onChange={(event) => setPatientPhone(event.target.value)}
+                    required
+                    inputMode="tel"
+                    placeholder="+255 712 345 678"
+                    className={input}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="reason" className={labelClass}>
+                    Reason for visit <span className="font-normal text-slate-400">(optional)</span>
+                  </label>
+                  <textarea
+                    id="reason"
+                    value={reason}
+                    onChange={(event) => setReason(event.target.value)}
+                    rows={3}
+                    maxLength={200}
+                    placeholder="Briefly describe your symptoms or the purpose of the visit"
+                    className={input}
+                  />
+                </div>
+              </div>
+
+              <aside className="h-fit rounded-xl border border-emerald-100 bg-emerald-50/60 p-4 text-sm">
+                <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-800">
+                  <TicketIcon className="size-4" /> Summary
+                </p>
+                <dl className="mt-3 space-y-2.5">
+                  <div>
+                    <dt className="text-xs text-emerald-900/60">Department</dt>
+                    <dd className="font-semibold text-slate-900">{selectedDepartment?.name}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-emerald-900/60">Doctor</dt>
+                    <dd className="font-semibold text-slate-900">
+                      {selectedDoctor?.title} {selectedDoctor?.name}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-emerald-900/60">Date</dt>
+                    <dd className="font-semibold text-slate-900">
+                      {date ? dateChip(date).weekday + " " + dateChip(date).day + " " + dateChip(date).month : "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-emerald-900/60">Time</dt>
+                    <dd className="font-semibold text-slate-900">{time || "—"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-emerald-900/60">Room</dt>
+                    <dd className="font-semibold text-slate-900">{selectedDoctor?.room}</dd>
+                  </div>
+                </dl>
+              </aside>
+            </div>
+
+            {formError && (
+              <p className="mt-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700" role="alert">
+                {formError}
+              </p>
+            )}
+
+            <div className="mt-6 flex items-center justify-between gap-3 border-t border-slate-100 pt-5">
+              <button
+                type="button"
+                onClick={() => {
+                  setFormError("");
+                  setSlotsState("loading");
+                  setRefreshKey((key) => key + 1);
+                  setStep(3);
+                }}
+                className={btnSecondary}
+              >
+                Back
+              </button>
+              <button type="submit" disabled={submitting} className={btnPrimary}>
+                {submitting ? "Confirming your booking..." : "Confirm booking"}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Navigation for steps 1-3 */}
+        {step < 4 && (
+          <div className="mt-7 flex items-center justify-between gap-3 border-t border-slate-100 pt-5">
+            <button
+              type="button"
+              onClick={() => setStep((current) => Math.max(1, current - 1))}
+              disabled={step === 1}
+              className={`${btnSecondary} ${step === 1 ? "invisible" : ""}`}
+            >
+              Back
+            </button>
+            <button
+              type="button"
+              disabled={!canContinue()}
+              onClick={() => setStep((current) => Math.min(4, current + 1))}
+              className={btnPrimary}
+            >
+              Continue
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

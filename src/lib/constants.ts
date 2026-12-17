@@ -1,0 +1,66 @@
+// Single source of truth for domain constants: clinic configuration,
+// appointment statuses and the state machine that governs status changes.
+
+export const CLINIC_NAME = "Tiba Health";
+export const CLINIC_TIME_ZONE = "Africa/Dar_es_Salaam";
+export const BOOKING_WINDOW_DAYS = 14;
+
+// Consultation slots per day (clinic local time). Lunch break is 12:00 - 14:00.
+export const SLOT_TIMES = [
+  "09:00",
+  "09:30",
+  "10:00",
+  "10:30",
+  "11:00",
+  "11:30",
+  "14:00",
+  "14:30",
+  "15:00",
+  "15:30",
+] as const;
+
+export const APPOINTMENT_STATUSES = [
+  "booked",
+  "checked_in",
+  "in_consultation",
+  "completed",
+  "cancelled",
+  "no_show",
+] as const;
+
+export type AppointmentStatus = (typeof APPOINTMENT_STATUSES)[number];
+
+export function isAppointmentStatus(value: string): value is AppointmentStatus {
+  return (APPOINTMENT_STATUSES as readonly string[]).includes(value);
+}
+
+export const STATUS_META: Record<AppointmentStatus, { label: string; pill: string }> = {
+  booked: { label: "Booked", pill: "bg-sky-50 text-sky-700 ring-sky-600/20" },
+  checked_in: { label: "Checked in", pill: "bg-amber-50 text-amber-700 ring-amber-600/20" },
+  in_consultation: { label: "In consultation", pill: "bg-violet-50 text-violet-700 ring-violet-600/20" },
+  completed: { label: "Completed", pill: "bg-emerald-50 text-emerald-700 ring-emerald-600/20" },
+  cancelled: { label: "Cancelled", pill: "bg-rose-50 text-rose-700 ring-rose-600/20" },
+  no_show: { label: "No-show", pill: "bg-zinc-100 text-zinc-600 ring-zinc-500/20" },
+};
+
+// The state machine: which statuses an appointment may move to from each state.
+// Enforced on the server in the appointments repository/actions layer.
+export const ALLOWED_TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]> = {
+  booked: ["checked_in", "cancelled"],
+  checked_in: ["in_consultation", "no_show", "cancelled"],
+  in_consultation: ["completed", "cancelled"],
+  completed: [],
+  cancelled: [],
+  no_show: [],
+};
+
+export const TRANSITION_LABELS: Partial<Record<AppointmentStatus, string>> = {
+  checked_in: "Check in",
+  in_consultation: "Start consultation",
+  completed: "Complete",
+  cancelled: "Cancel",
+  no_show: "No-show",
+};
+
+// Statuses that mean "the patient is still expected / being served today".
+export const ACTIVE_STATUSES: AppointmentStatus[] = ["booked", "checked_in", "in_consultation"];

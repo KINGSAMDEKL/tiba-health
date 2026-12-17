@@ -1,0 +1,63 @@
+import Link from "next/link";
+import { AdminNav } from "@/components/admin/AdminNav";
+import { SubmitButton } from "@/components/SubmitButton";
+import { LogoutIcon, PulseIcon } from "@/components/icons";
+import { logoutAction } from "@/server/actions/auth";
+
+export function AdminShell({
+  name,
+  email,
+  children,
+}: {
+  name: string;
+  email: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="min-h-screen bg-slate-50 lg:flex">
+      <aside className="flex w-full flex-col gap-6 bg-slate-900 px-4 py-5 lg:fixed lg:inset-y-0 lg:left-0 lg:w-64 lg:justify-between lg:overflow-y-auto lg:py-6">
+        <div>
+          <Link href="/" className="flex items-center gap-2.5 px-2">
+            <span className="grid size-9 place-items-center rounded-xl bg-emerald-500 text-slate-950">
+              <PulseIcon className="size-5" />
+            </span>
+            <span className="text-lg font-bold tracking-tight text-white">
+              Tiba<span className="text-emerald-400">.</span>
+            </span>
+          </Link>
+          <p className="mt-1 px-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">
+            Clinic admin
+          </p>
+
+          <div className="mt-6">
+            <AdminNav />
+          </div>
+        </div>
+
+        <div className="border-t border-white/10 px-2 pt-4">
+          <p className="truncate text-sm font-semibold text-white">{name}</p>
+          <p className="truncate text-xs text-slate-400">{email}</p>
+          <form action={logoutAction} className="mt-3">
+            <SubmitButton
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/10 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-white/5 disabled:opacity-60"
+              pendingText="Signing out..."
+            >
+              <LogoutIcon className="size-4" />
+              Sign out
+            </SubmitButton>
+          </form>
+          <Link
+            href="/"
+            className="mt-3 block text-center text-xs text-slate-400 transition hover:text-emerald-300"
+          >
+            Back to website
+          </Link>
+        </div>
+      </aside>
+
+      <div className="min-w-0 flex-1 lg:pl-64">
+        <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 lg:px-8">{children}</main>
+      </div>
+    </div>
+  );
+}
