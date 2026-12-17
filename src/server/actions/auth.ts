@@ -12,7 +12,7 @@ export async function loginAction(_previous: LoginState, formData: FormData): Pr
   const password = String(formData.get("password") ?? "");
 
   if (!email || !password) {
-    return { error: "Please enter your email and password." };
+    return { error: "Tafadhali weka barua pepe na neno la siri." };
   }
 
   const user = findAdminByEmail(email);
@@ -20,7 +20,7 @@ export async function loginAction(_previous: LoginState, formData: FormData): Pr
   // whether the email exists.
   const valid = user ? verifyPassword(password, user.password_hash) : false;
   if (!user || !valid) {
-    return { error: "Invalid email or password." };
+    return { error: "Barua pepe au neno la siri si sahihi." };
   }
 
   await setSessionCookie(

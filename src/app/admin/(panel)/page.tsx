@@ -19,7 +19,7 @@ import {
   upcomingCount,
 } from "@/server/repositories/appointments";
 
-export const metadata = { title: "Admin overview" };
+export const metadata = { title: "Muhtasari wa usimamizi" };
 
 export default async function AdminDashboardPage() {
   const session = await requireAdmin();
@@ -34,30 +34,30 @@ export default async function AdminDashboardPage() {
 
   const kpis = [
     {
-      label: "Appointments today",
+      label: "Miadi ya leo",
       value: stats.total,
-      hint: `${stats.booked} still to arrive`,
+      hint: `${stats.booked} bado kufika`,
       icon: CalendarIcon,
       tone: "bg-emerald-50 text-emerald-700",
     },
     {
-      label: "Waiting now",
+      label: "Wanaosubiri sasa",
       value: stats.checked_in,
-      hint: "checked in, not yet called",
+      hint: "wamesajiliwa, hawjaitwa",
       icon: UsersIcon,
       tone: "bg-amber-50 text-amber-700",
     },
     {
-      label: "In consultation",
+      label: "Wanachunguzwa",
       value: stats.in_consultation,
-      hint: "with a doctor right now",
+      hint: "wako na daktari sasa",
       icon: ActivityIcon,
       tone: "bg-violet-50 text-violet-700",
     },
     {
-      label: "Completed today",
+      label: "Waliokamilika leo",
       value: stats.completed,
-      hint: `of ${stats.total} booked`,
+      hint: `kati ya ${stats.total} waliowekwa`,
       icon: CheckIcon,
       tone: "bg-sky-50 text-sky-700",
     },
@@ -68,22 +68,22 @@ export default async function AdminDashboardPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700">
-            Overview
+            Muhtasari
           </p>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
-            Welcome back, {firstName}
+            Karibu tena, {firstName}
           </h1>
           <p className="mt-1 text-sm text-slate-500">{formatDateLong(today)} · clinic local time</p>
         </div>
         <div className="flex items-center gap-2">
           <Link href="/book" className={btnSecondary}>
-            New appointment
+            Miadi mpya
           </Link>
           <Link
             href="/admin/queue"
             className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700"
           >
-            Open live queue
+            Fungua foleni
             <ArrowRightIcon className="size-4" />
           </Link>
         </div>
@@ -106,27 +106,27 @@ export default async function AdminDashboardPage() {
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[1.35fr_1fr]">
-        {/* Today's queue */}
+        {/* Foleni ya leo */}
         <section className={`${card} overflow-hidden`}>
           <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
             <div>
-              <h2 className="font-bold text-slate-900">Today&apos;s queue</h2>
+              <h2 className="font-bold text-slate-900">Foleni ya leo</h2>
               <p className="text-xs text-slate-500">
-                {active.length} active · {stats.completed} completed
+                {active.length} hai · {stats.completed} wamekamilika
               </p>
             </div>
             <Link
               href="/admin/appointments"
               className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline"
             >
-              All appointments
+              Miadi yote
               <ArrowRightIcon className="size-3.5" />
             </Link>
           </div>
 
           {active.length === 0 ? (
             <p className="px-5 py-10 text-center text-sm text-slate-500">
-              No active appointments left today.
+              Hakuna miadi hai iliyobaki leo.
             </p>
           ) : (
             <ul className="divide-y divide-slate-100">
@@ -158,10 +158,10 @@ export default async function AdminDashboardPage() {
         {/* Breakdown + quick info */}
         <div className="space-y-6">
           <section className={`${card} p-5`}>
-            <h2 className="font-bold text-slate-900">Last 30 days by department</h2>
-            <p className="text-xs text-slate-500">Appointments booked per department</p>
+            <h2 className="font-bold text-slate-900">Siku 30 zilizopita kwa idara</h2>
+            <p className="text-xs text-slate-500">Miadi yaliyowekwa kwa kila idara</p>
             {breakdown.length === 0 ? (
-              <p className="mt-6 text-sm text-slate-500">No appointments recorded yet.</p>
+              <p className="mt-6 text-sm text-slate-500">Hakuna miadi iliyorekodiwa bado.</p>
             ) : (
               <ul className="mt-5 space-y-3.5">
                 {breakdown.map((item) => (
@@ -186,11 +186,11 @@ export default async function AdminDashboardPage() {
 
           <section className={`${card} flex items-center justify-between gap-4 p-5`}>
             <div>
-              <p className="text-sm font-medium text-slate-500">Upcoming · next 7 days</p>
+              <p className="text-sm font-medium text-slate-500">Yajayo · siku 7 zijazo</p>
               <p className="mt-1 text-3xl font-extrabold tracking-tight text-slate-900">
                 {upcoming}
               </p>
-              <p className="text-xs text-slate-500">booked and confirmed</p>
+              <p className="text-xs text-slate-500">yamewekwa na kuthibitishwa</p>
             </div>
             <CalendarIcon className="size-10 text-emerald-200" />
           </section>

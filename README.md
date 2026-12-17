@@ -10,7 +10,7 @@
 ![Deploy](https://img.shields.io/badge/deploy-Docker-2496ED?logo=docker&logoColor=white)
 
 Tiba Health is an outpatient clinic in Dar es Salaam. Today the queue is a paper list and phone calls.
-This project replaces both with one system: **online booking, a daily queue number, live status tracking for patients, and a real-time front-desk board for staff.**
+This project replaces both with one system: **Kiswahili-first online booking, a daily queue number, live status tracking for patients, and a real-time front-desk board for staff.** The interface uses Kiswahili (with familiar technical terms such as reference, queue and check-in kept recognisable).
 
 Built as a full-stack portfolio project around the **Next.js App Router + Server Actions + SQLite** stack — zero external services, zero native dependencies, one `npm install` to run.
 

@@ -15,10 +15,10 @@ import {
   toggleDoctorAction,
   updateDoctorAction,
 } from "@/server/actions/doctors";
-import { listDepartmentsWithCounts } from "@/server/repositories/departments";
-import { listDoctorsWithDepartment } from "@/server/repositories/doctors";
+import { listIdarasWithCounts } from "@/server/repositories/departments";
+import { listDoctorsWithIdara } from "@/server/repositories/doctors";
 
-export const metadata = { title: "Doctors" };
+export const metadata = { title: "Madaktari" };
 
 type DoctorsPageProps = {
   searchParams: Promise<{ notice?: string; error?: string }>;
@@ -28,18 +28,18 @@ export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProp
   await requireAdmin();
   const { notice, error } = await searchParams;
 
-  const doctors = listDoctorsWithDepartment(true);
-  const departments = listDepartmentsWithCounts(true).filter((department) => department.is_active);
+  const doctors = listDoctorsWithIdara(true);
+  const departments = listIdarasWithCounts(true).filter((department) => department.is_active);
   const activeCount = doctors.filter((doctor) => doctor.is_active).length;
 
   return (
     <div>
       <div>
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700">Team</p>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Doctors</h1>
+        <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Madaktari</h1>
         <p className="mt-1 text-sm text-slate-500">
-          {doctors.length} total · {activeCount} active. Inactive doctors disappear from the public
-          booking flow.
+          {doctors.length} total · {activeCount} hai. Madaktari wasio hai hawaonekani kwenye ukurasa wa
+          umma wa kuweka miadi.
         </p>
       </div>
 
@@ -54,16 +54,16 @@ export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProp
         </div>
       )}
 
-      {/* Add doctor */}
+      {/* Ongeza daktari */}
       <section className={`${card} mt-6 p-5`}>
         <h2 className="flex items-center gap-2 font-bold text-slate-900">
           <PlusIcon className="size-4 text-emerald-600" />
-          Add a doctor
+          Ongeza daktari
         </h2>
         <form action={createDoctorAction} className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
           <div>
             <label htmlFor="new-title" className={label}>
-              Title
+              Cheo
             </label>
             <select id="new-title" name="title" defaultValue="Dr." className={input}>
               <option value="Dr.">Dr.</option>
@@ -73,7 +73,7 @@ export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProp
           </div>
           <div className="lg:col-span-2">
             <label htmlFor="new-name" className={label}>
-              Full name
+              Jina kamili
             </label>
             <input
               id="new-name"
@@ -87,7 +87,7 @@ export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProp
           </div>
           <div>
             <label htmlFor="new-specialty" className={label}>
-              Specialty
+              Utaalamu
             </label>
             <input
               id="new-specialty"
@@ -101,7 +101,7 @@ export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProp
           </div>
           <div>
             <label htmlFor="new-department" className={label}>
-              Department
+              Idara
             </label>
             <select id="new-department" name="departmentId" required className={input}>
               {departments.map((department) => (
@@ -113,7 +113,7 @@ export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProp
           </div>
           <div>
             <label htmlFor="new-room" className={label}>
-              Room
+              Chumba
             </label>
             <input
               id="new-room"
@@ -124,7 +124,7 @@ export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProp
             />
           </div>
           <div className="sm:col-span-2 lg:col-span-6">
-            <SubmitButton pendingText="Adding...">Add doctor</SubmitButton>
+            <SubmitButton pendingText="Adding...">Ongeza daktari</SubmitButton>
           </div>
         </form>
       </section>
@@ -133,7 +133,7 @@ export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProp
       <div className="mt-6 space-y-3">
         {doctors.length === 0 && (
           <p className={`${card} px-5 py-10 text-center text-sm text-slate-500`}>
-            No doctors yet. Add the first one above.
+            Hakuna madaktari bado. Ongeza wa kwanza juu.
           </p>
         )}
 
@@ -155,7 +155,7 @@ export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProp
                   <p className="text-sm text-emerald-700">{doctor.specialty}</p>
                   <p className="mt-0.5 text-xs text-slate-500">
                     {doctor.department_name}
-                    {doctor.room ? ` · Room ${doctor.room}` : ""}
+                    {doctor.room ? ` · Chumba ${doctor.room}` : ""}
                   </p>
                 </div>
               </div>
@@ -168,18 +168,18 @@ export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProp
                       : "bg-slate-100 text-slate-500 ring-slate-500/20"
                   }`}
                 >
-                  {doctor.is_active ? "Active" : "Inactive"}
+                  {doctor.is_active ? "Hai" : "Imezimwa"}
                 </span>
                 <form action={toggleDoctorAction}>
                   <input type="hidden" name="id" value={doctor.id} />
                   <SubmitButton className={btnSmall} pendingText="...">
-                    {doctor.is_active ? "Deactivate" : "Activate"}
+                    {doctor.is_active ? "Zima" : "Washa"}
                   </SubmitButton>
                 </form>
                 <form action={deleteDoctorAction}>
                   <input type="hidden" name="id" value={doctor.id} />
-                  <SubmitButton className={btnSmallDanger} pendingText="Deleting...">
-                    Delete
+                  <SubmitButton className={btnSmallDanger} pendingText="Inafuta...">
+                    Futa
                   </SubmitButton>
                 </form>
               </div>
@@ -187,7 +187,7 @@ export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProp
 
             <details className="mt-3">
               <summary className="cursor-pointer text-xs font-semibold text-emerald-700 hover:underline">
-                Edit details
+                Hariri taarifa
               </summary>
               <form
                 action={updateDoctorAction}
@@ -196,7 +196,7 @@ export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProp
                 <input type="hidden" name="id" value={doctor.id} />
                 <div>
                   <label className={label} htmlFor={`title-${doctor.id}`}>
-                    Title
+                    Cheo
                   </label>
                   <select
                     id={`title-${doctor.id}`}
@@ -211,7 +211,7 @@ export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProp
                 </div>
                 <div className="lg:col-span-2">
                   <label className={label} htmlFor={`name-${doctor.id}`}>
-                    Name
+                    Jina
                   </label>
                   <input
                     id={`name-${doctor.id}`}
@@ -223,7 +223,7 @@ export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProp
                 </div>
                 <div>
                   <label className={label} htmlFor={`specialty-${doctor.id}`}>
-                    Specialty
+                    Utaalamu
                   </label>
                   <input
                     id={`specialty-${doctor.id}`}
@@ -235,7 +235,7 @@ export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProp
                 </div>
                 <div>
                   <label className={label} htmlFor={`department-${doctor.id}`}>
-                    Department
+                    Idara
                   </label>
                   <select
                     id={`department-${doctor.id}`}
@@ -252,7 +252,7 @@ export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProp
                 </div>
                 <div>
                   <label className={label} htmlFor={`room-${doctor.id}`}>
-                    Room
+                    Chumba
                   </label>
                   <input
                     id={`room-${doctor.id}`}
@@ -262,8 +262,8 @@ export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProp
                   />
                 </div>
                 <div className="sm:col-span-2 lg:col-span-6">
-                  <SubmitButton className={btnSmallPrimary} pendingText="Saving...">
-                    Save changes
+                  <SubmitButton className={btnSmallPrimary} pendingText="Inahifadhi...">
+                    Hifadhi mabadiliko
                   </SubmitButton>
                 </div>
               </form>

@@ -20,7 +20,7 @@ export function TrackForm({ compact = false }: { compact?: boolean }) {
         compact ? "h-10" : "h-12 w-full"
       }`}
       role="search"
-      aria-label="Track an appointment"
+      aria-label="Fuatilia miadi"
     >
       <span className="pl-3 text-slate-400">
         <SearchIcon className="size-4" />
@@ -28,8 +28,8 @@ export function TrackForm({ compact = false }: { compact?: boolean }) {
       <input
         value={reference}
         onChange={(event) => setReference(event.target.value)}
-        placeholder={compact ? "Track reference" : "Enter your reference, e.g. TB-7KQ4ZP"}
-        aria-label="Appointment reference"
+        placeholder={compact ? "Fuatilia kumbukumbu" : "Weka kumbukumbu yako, mf. TB-7KQ4ZP"}
+        aria-label="Kumbukumbu ya miadi"
         className={`min-w-0 flex-1 bg-transparent text-slate-900 placeholder:text-slate-400 focus:outline-none ${
           compact ? "px-2 text-xs" : "px-3 text-sm"
         }`}
@@ -40,7 +40,7 @@ export function TrackForm({ compact = false }: { compact?: boolean }) {
           compact ? "px-3 text-xs" : "px-4 text-sm"
         }`}
       >
-        Track
+        Fuatilia
       </button>
     </form>
   );

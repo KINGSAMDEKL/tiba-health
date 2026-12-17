@@ -14,11 +14,11 @@ export type AvailabilityResult =
 // Called by the booking wizard when a date is picked: returns each slot with
 // its availability, computed from taken times + slots already in the past.
 export async function getAvailabilityAction(doctorId: number, date: string): Promise<AvailabilityResult> {
-  if (!Number.isInteger(doctorId)) return { ok: false, error: "Invalid doctor." };
-  if (!isValidBookableDate(date)) return { ok: false, error: "Please choose an available date." };
+  if (!Number.isInteger(doctorId)) return { ok: false, error: "Daktari si sahihi." };
+  if (!isValidBookableDate(date)) return { ok: false, error: "Tafadhali chagua tarehe iliyopo." };
 
   const doctor = getDoctor(doctorId);
-  if (!doctor || !doctor.is_active) return { ok: false, error: "This doctor is not accepting appointments." };
+  if (!doctor || !doctor.is_active) return { ok: false, error: "Daktari huyu hapokei miadi kwa sasa." };
 
   const taken = getBookedTimes(doctorId, date);
   return {
@@ -46,20 +46,20 @@ export type BookingInput = {
 // Public entry point for creating a reservation. Everything is re-validated
 // here regardless of what the client sent.
 export async function createBookingAction(input: BookingInput): Promise<BookingResult> {
-  if (!input || typeof input !== "object") return { ok: false, error: "Invalid request." };
+  if (!input || typeof input !== "object") return { ok: false, error: "Ombi si sahihi." };
 
   const doctorId = Number(input.doctorId);
   if (!Number.isInteger(doctorId) || doctorId <= 0) {
-    return { ok: false, error: "Please choose a doctor." };
+    return { ok: false, error: "Tafadhali chagua daktari." };
   }
   if (typeof input.date !== "string" || !isValidBookableDate(input.date)) {
-    return { ok: false, error: "Please choose an available date." };
+    return { ok: false, error: "Tafadhali chagua tarehe iliyopo." };
   }
   if (typeof input.time !== "string" || !(SLOT_TIMES as readonly string[]).includes(input.time)) {
-    return { ok: false, error: "Please choose a valid time slot." };
+    return { ok: false, error: "Tafadhali chagua muda sahihi." };
   }
   if (isSlotInPast(input.date, input.time)) {
-    return { ok: false, error: "That time has already passed. Please choose another slot." };
+    return { ok: false, error: "Muda huo umepita. Tafadhali chagua nafasi nyingine." };
   }
 
   const patient = validatePatient({
@@ -71,7 +71,7 @@ export async function createBookingAction(input: BookingInput): Promise<BookingR
 
   const doctor = getDoctor(doctorId);
   if (!doctor || !doctor.is_active) {
-    return { ok: false, error: "This doctor is not accepting appointments." };
+    return { ok: false, error: "Daktari huyu hapokei miadi kwa sasa." };
   }
 
   try {
@@ -91,6 +91,6 @@ export async function createBookingAction(input: BookingInput): Promise<BookingR
   } catch (error) {
     if (error instanceof SlotTakenError) return { ok: false, error: error.message };
     console.error("[tiba] createBookingAction failed:", error);
-    return { ok: false, error: "We could not save your booking. Please try again." };
+    return { ok: false, error: "Imeshindikana kuhifadhi miadi yako. Tafadhali jaribu tena." };
   }
 }

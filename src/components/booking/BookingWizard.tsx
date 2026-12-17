@@ -8,7 +8,7 @@ import { dateChip } from "@/lib/dates";
 import { btnPrimary, btnSecondary, card, input, label as labelClass } from "@/lib/ui";
 import { createBookingAction, getAvailabilityAction } from "@/server/actions/booking";
 
-export type WizardDepartment = {
+export type WizardIdara = {
   id: number;
   name: string;
   slug: string;
@@ -27,23 +27,23 @@ export type WizardDoctor = {
 
 type Slot = { time: string; available: boolean };
 
-const STEPS = ["Department", "Doctor", "Date & time", "Your details"] as const;
+const STEPS = ["Idara", "Daktari", "Tarehe na muda", "Taarifa zako"] as const;
 
 export function BookingWizard({
   departments,
   doctors,
   dates,
-  initialDepartmentId,
+  initialIdaraId,
 }: {
-  departments: WizardDepartment[];
+  departments: WizardIdara[];
   doctors: WizardDoctor[];
   dates: string[];
-  initialDepartmentId?: number;
+  initialIdaraId?: number;
 }) {
   const router = useRouter();
 
-  const [step, setStep] = useState(initialDepartmentId ? 2 : 1);
-  const [departmentId, setDepartmentId] = useState<number | null>(initialDepartmentId ?? null);
+  const [step, setStep] = useState(initialIdaraId ? 2 : 1);
+  const [departmentId, setIdaraId] = useState<number | null>(initialIdaraId ?? null);
   const [doctorId, setDoctorId] = useState<number | null>(null);
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
@@ -59,7 +59,7 @@ export function BookingWizard({
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
 
-  const selectedDepartment = departments.find((d) => d.id === departmentId);
+  const selectedIdara = departments.find((d) => d.id === departmentId);
   const selectedDoctor = doctors.find((d) => d.id === doctorId);
   const departmentDoctors = doctors.filter((d) => d.department_id === departmentId);
 
@@ -82,7 +82,7 @@ export function BookingWizard({
       })
       .catch(() => {
         if (cancelled) return;
-        setSlotError("Could not load available times. Please try again.");
+        setSlotError("Imeshindikana kupakia nyakati. Tafadhali jaribu tena.");
         setSlotsState("error");
       });
 
@@ -122,7 +122,7 @@ export function BookingWizard({
       }
       router.push(`/appointments/${result.reference}`);
     } catch {
-      setFormError("Something went wrong. Please try again.");
+      setFormError("Hitilafu imetokea. Tafadhali jaribu tena.");
       setSubmitting(false);
     }
   }
@@ -174,9 +174,9 @@ export function BookingWizard({
         {/* Step 1: department */}
         {step === 1 && (
           <div>
-            <h2 className="text-lg font-bold text-slate-900">Which department do you need?</h2>
+            <h2 className="text-lg font-bold text-slate-900">Unahitaji idara gani?</h2>
             <p className="mt-1 text-sm text-slate-500">
-              You can change this later by going back.
+              Unaweza kubadilisha baadaye kwa kurudi nyuma.
             </p>
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
               {departments.map((department) => {
@@ -186,7 +186,7 @@ export function BookingWizard({
                     key={department.id}
                     type="button"
                     onClick={() => {
-                      setDepartmentId(department.id);
+                      setIdaraId(department.id);
                       setDoctorId(null);
                       setDate("");
                       setTime("");
@@ -207,7 +207,7 @@ export function BookingWizard({
                     <p className="mt-1 text-sm text-slate-600">{department.description}</p>
                     <p className="mt-2 text-xs font-medium text-slate-400">
                       {department.doctor_count}{" "}
-                      {department.doctor_count === 1 ? "doctor" : "doctors"}
+                      {department.doctor_count === 1 ? "daktari" : "madaktari"}
                     </p>
                   </button>
                 );
@@ -219,9 +219,9 @@ export function BookingWizard({
         {/* Step 2: doctor */}
         {step === 2 && (
           <div>
-            <h2 className="text-lg font-bold text-slate-900">Choose a doctor</h2>
+            <h2 className="text-lg font-bold text-slate-900">Chagua daktari</h2>
             <p className="mt-1 text-sm text-slate-500">
-              {selectedDepartment?.name} · availability updates live.
+              {selectedIdara?.name} · upatikanaji unaonyeshwa moja kwa moja.
             </p>
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
               {departmentDoctors.map((doctor) => {
@@ -256,7 +256,9 @@ export function BookingWizard({
                         {doctor.title} {doctor.name}
                       </span>
                       <span className="block text-sm text-emerald-700">{doctor.specialty}</span>
-                      <span className="mt-1 block text-xs text-slate-500">Room {doctor.room}</span>
+                      <span className="mt-1 block text-xs text-slate-500">
+                        Chumba {doctor.room}
+                      </span>
                     </span>
                     {selected && <CheckIcon className="size-4 shrink-0 text-emerald-600" />}
                   </button>
@@ -264,7 +266,7 @@ export function BookingWizard({
               })}
               {departmentDoctors.length === 0 && (
                 <p className="text-sm text-slate-500">
-                  No doctors are active in this department yet. Please pick another department.
+                  Hakuna madaktari hai kwenye idara hii kwa sasa. Tafadhali chagua idara nyingine.
                 </p>
               )}
             </div>
@@ -274,7 +276,7 @@ export function BookingWizard({
         {/* Step 3: date & time */}
         {step === 3 && (
           <div>
-            <h2 className="text-lg font-bold text-slate-900">Pick a day and time</h2>
+            <h2 className="text-lg font-bold text-slate-900">Chagua siku na muda</h2>
             <p className="mt-1 text-sm text-slate-500">
               {selectedDoctor?.title} {selectedDoctor?.name} · {selectedDoctor?.specialty}
             </p>
@@ -305,10 +307,12 @@ export function BookingWizard({
                         selected ? "text-emerald-100" : "text-slate-400"
                       }`}
                     >
-                      {chip.isToday ? "Today" : chip.weekday}
+                      {chip.isToday ? "Leo" : chip.weekday}
                     </span>
                     <span className="text-lg font-bold leading-tight">{chip.day}</span>
-                    <span className={`text-[11px] ${selected ? "text-emerald-100" : "text-slate-400"}`}>
+                    <span
+                      className={`text-[11px] ${selected ? "text-emerald-100" : "text-slate-400"}`}
+                    >
                       {chip.month}
                     </span>
                   </button>
@@ -318,20 +322,25 @@ export function BookingWizard({
 
             {date === "" ? (
               <p className="mt-6 rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-500">
-                Choose a date above to see available times.
+                Chagua tarehe juu ili kuona nyakati zilizopo.
               </p>
             ) : slotsState === "loading" ? (
-              <div className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-5" aria-label="Loading times">
+              <div
+                className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-5"
+                aria-label="Inapakia nyakati"
+              >
                 {Array.from({ length: 10 }).map((_, index) => (
                   <div key={index} className="h-11 animate-pulse rounded-xl bg-slate-100" />
                 ))}
               </div>
             ) : slotsState === "error" ? (
-              <p className="mt-6 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{slotError}</p>
+              <p className="mt-6 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">
+                {slotError}
+              </p>
             ) : (
               <div className="mt-6">
                 <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  <ClockIcon className="size-3.5" /> Available times
+                  <ClockIcon className="size-3.5" /> Nyakati zilizopo
                 </p>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
                   {times.map((slot) => {
@@ -342,7 +351,7 @@ export function BookingWizard({
                         type="button"
                         disabled={!slot.available}
                         onClick={() => setTime(slot.time)}
-                        title={slot.available ? undefined : "Already booked or in the past"}
+                        title={slot.available ? undefined : "Imechukuliwa au imepita"}
                         className={`rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${
                           selected
                             ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
@@ -364,16 +373,16 @@ export function BookingWizard({
         {/* Step 4: details */}
         {step === 4 && (
           <form onSubmit={handleSubmit}>
-            <h2 className="text-lg font-bold text-slate-900">Your details</h2>
+            <h2 className="text-lg font-bold text-slate-900">Taarifa zako</h2>
             <p className="mt-1 text-sm text-slate-500">
-              We only ask for what the clinic needs at check-in.
+              Tunaomba tu kile kliniki inachohitaji wakati wa kusajili.
             </p>
 
             <div className="mt-5 grid gap-5 lg:grid-cols-[1fr_260px]">
               <div className="space-y-4">
                 <div>
                   <label htmlFor="patientName" className={labelClass}>
-                    Full name
+                    Jina kamili
                   </label>
                   <input
                     id="patientName"
@@ -382,13 +391,13 @@ export function BookingWizard({
                     required
                     minLength={2}
                     maxLength={80}
-                    placeholder="e.g. Rehema Msuya"
+                    placeholder="mf. Rehema Msuya"
                     className={input}
                   />
                 </div>
                 <div>
                   <label htmlFor="patientPhone" className={labelClass}>
-                    Phone number
+                    Namba ya simu
                   </label>
                   <input
                     id="patientPhone"
@@ -402,7 +411,8 @@ export function BookingWizard({
                 </div>
                 <div>
                   <label htmlFor="reason" className={labelClass}>
-                    Reason for visit <span className="font-normal text-slate-400">(optional)</span>
+                    Sababu ya ziara{" "}
+                    <span className="font-normal text-slate-400">(si lazima)</span>
                   </label>
                   <textarea
                     id="reason"
@@ -410,7 +420,7 @@ export function BookingWizard({
                     onChange={(event) => setReason(event.target.value)}
                     rows={3}
                     maxLength={200}
-                    placeholder="Briefly describe your symptoms or the purpose of the visit"
+                    placeholder="Eleza kwa ufupi dalili zako au lengo la ziara"
                     className={input}
                   />
                 </div>
@@ -418,31 +428,37 @@ export function BookingWizard({
 
               <aside className="h-fit rounded-xl border border-emerald-100 bg-emerald-50/60 p-4 text-sm">
                 <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-800">
-                  <TicketIcon className="size-4" /> Summary
+                  <TicketIcon className="size-4" /> Muhtasari
                 </p>
                 <dl className="mt-3 space-y-2.5">
                   <div>
-                    <dt className="text-xs text-emerald-900/60">Department</dt>
-                    <dd className="font-semibold text-slate-900">{selectedDepartment?.name}</dd>
+                    <dt className="text-xs text-emerald-900/60">Idara</dt>
+                    <dd className="font-semibold text-slate-900">{selectedIdara?.name}</dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-emerald-900/60">Doctor</dt>
+                    <dt className="text-xs text-emerald-900/60">Daktari</dt>
                     <dd className="font-semibold text-slate-900">
                       {selectedDoctor?.title} {selectedDoctor?.name}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-emerald-900/60">Date</dt>
+                    <dt className="text-xs text-emerald-900/60">Tarehe</dt>
                     <dd className="font-semibold text-slate-900">
-                      {date ? dateChip(date).weekday + " " + dateChip(date).day + " " + dateChip(date).month : "—"}
+                      {date
+                        ? dateChip(date).weekday +
+                          " " +
+                          dateChip(date).day +
+                          " " +
+                          dateChip(date).month
+                        : "—"}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-emerald-900/60">Time</dt>
+                    <dt className="text-xs text-emerald-900/60">Muda</dt>
                     <dd className="font-semibold text-slate-900">{time || "—"}</dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-emerald-900/60">Room</dt>
+                    <dt className="text-xs text-emerald-900/60">Chumba</dt>
                     <dd className="font-semibold text-slate-900">{selectedDoctor?.room}</dd>
                   </div>
                 </dl>
@@ -466,10 +482,10 @@ export function BookingWizard({
                 }}
                 className={btnSecondary}
               >
-                Back
+                Rudi
               </button>
               <button type="submit" disabled={submitting} className={btnPrimary}>
-                {submitting ? "Confirming your booking..." : "Confirm booking"}
+                {submitting ? "Inathibitisha miadi yako..." : "Thibitisha miadi"}
               </button>
             </div>
           </form>
@@ -484,7 +500,7 @@ export function BookingWizard({
               disabled={step === 1}
               className={`${btnSecondary} ${step === 1 ? "invisible" : ""}`}
             >
-              Back
+              Rudi
             </button>
             <button
               type="button"
@@ -492,7 +508,7 @@ export function BookingWizard({
               onClick={() => setStep((current) => Math.min(4, current + 1))}
               className={btnPrimary}
             >
-              Continue
+              Endelea
             </button>
           </div>
         )}

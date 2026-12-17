@@ -7,7 +7,7 @@ import { card } from "@/lib/ui";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "Staff sign in" };
+export const metadata = { title: "Kuingia kwa watumishi" };
 
 export default async function AdminLoginPage() {
   const session = await getSession();
@@ -26,9 +26,11 @@ export default async function AdminLoginPage() {
         </Link>
 
         <div className={`${card} mt-8 p-6 sm:p-8`}>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900">Clinic staff sign in</h1>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900">
+            Ingia kwa watumishi wa kliniki
+          </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Access the admin panel to manage appointments, the live queue and the team.
+            Ingia kwenye mfumo wa usimamizi kudhibiti miadi, foleni ya moja kwa moja na timu.
           </p>
 
           <div className="mt-6">
@@ -36,18 +38,18 @@ export default async function AdminLoginPage() {
           </div>
 
           <div className="mt-6 rounded-xl border border-emerald-100 bg-emerald-50/70 px-4 py-3 text-xs leading-relaxed text-emerald-900">
-            <p className="font-semibold">Demo credentials</p>
+            <p className="font-semibold">Taarifa za kuingia (demo)</p>
             <p className="mt-1 font-mono">admin@tiba.health</p>
             <p className="font-mono">Tiba@2026</p>
           </div>
         </div>
 
         <p className="mt-6 text-center text-xs text-slate-500">
-          Patient?{" "}
+          Wewe ni mgonjwa?{" "}
           <Link href="/book" className="font-semibold text-emerald-700 hover:underline">
-            Book an appointment
+            Weka miadi
           </Link>{" "}
-          instead.
+          badala yake.
         </p>
       </div>
     </div>

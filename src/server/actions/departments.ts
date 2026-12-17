@@ -3,16 +3,16 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
-import { validateDepartment } from "@/lib/validation";
+import { validateIdara } from "@/lib/validation";
 import {
-  createDepartment,
-  deleteDepartment,
-  getDepartment,
-  setDepartmentActive,
-  updateDepartment,
+  createIdara,
+  deleteIdara,
+  getIdara,
+  setIdaraHai,
+  updateIdara,
 } from "@/server/repositories/departments";
 
-function backToDepartments(params: { notice?: string; error?: string }): never {
+function backToIdaras(params: { notice?: string; error?: string }): never {
   const query = new URLSearchParams();
   if (params.notice) query.set("notice", params.notice);
   if (params.error) query.set("error", params.error);
@@ -20,7 +20,7 @@ function backToDepartments(params: { notice?: string; error?: string }): never {
 }
 
 function parseForm(formData: FormData) {
-  return validateDepartment({
+  return validateIdara({
     name: formData.get("name"),
     description: formData.get("description"),
   });
@@ -30,71 +30,71 @@ function isUniqueViolation(error: unknown): boolean {
   return error instanceof Error && error.message.includes("UNIQUE constraint failed");
 }
 
-export async function createDepartmentAction(formData: FormData): Promise<void> {
+export async function createIdaraAction(formData: FormData): Promise<void> {
   await requireAdmin();
   const parsed = parseForm(formData);
-  if (!parsed.ok) backToDepartments({ error: parsed.error });
+  if (!parsed.ok) backToIdaras({ error: parsed.error });
 
   try {
-    createDepartment(parsed.value);
+    createIdara(parsed.value);
   } catch (error) {
-    if (isUniqueViolation(error)) backToDepartments({ error: "A department with a similar name already exists." });
+    if (isUniqueViolation(error)) backToIdaras({ error: "Idara yenye jina kama hili ipo tayari." });
     throw error;
   }
   revalidatePath("/admin/departments");
   revalidatePath("/");
   revalidatePath("/book");
-  backToDepartments({ notice: `${parsed.value.name} department was created.` });
+  backToIdaras({ notice: `${parsed.value.name} department was created.` });
 }
 
-export async function updateDepartmentAction(formData: FormData): Promise<void> {
+export async function updateIdaraAction(formData: FormData): Promise<void> {
   await requireAdmin();
   const id = Number(formData.get("id"));
-  if (!Number.isInteger(id) || !getDepartment(id)) backToDepartments({ error: "Department not found." });
+  if (!Number.isInteger(id) || !getIdara(id)) backToIdaras({ error: "Idara not found." });
 
   const parsed = parseForm(formData);
-  if (!parsed.ok) backToDepartments({ error: parsed.error });
+  if (!parsed.ok) backToIdaras({ error: parsed.error });
 
   try {
-    updateDepartment(id, parsed.value);
+    updateIdara(id, parsed.value);
   } catch (error) {
-    if (isUniqueViolation(error)) backToDepartments({ error: "A department with a similar name already exists." });
+    if (isUniqueViolation(error)) backToIdaras({ error: "Idara yenye jina kama hili ipo tayari." });
     throw error;
   }
   revalidatePath("/admin/departments");
   revalidatePath("/");
   revalidatePath("/book");
-  backToDepartments({ notice: "Department updated." });
+  backToIdaras({ notice: "Idara updated." });
 }
 
-export async function toggleDepartmentAction(formData: FormData): Promise<void> {
+export async function toggleIdaraAction(formData: FormData): Promise<void> {
   await requireAdmin();
   const id = Number(formData.get("id"));
-  const department = Number.isInteger(id) ? getDepartment(id) : undefined;
-  if (!department) backToDepartments({ error: "Department not found." });
+  const department = Number.isInteger(id) ? getIdara(id) : undefined;
+  if (!department) backToIdaras({ error: "Idara not found." });
 
-  const nextActive = !department.is_active;
-  setDepartmentActive(id, nextActive);
+  const nextHai = !department.is_active;
+  setIdaraHai(id, nextHai);
   revalidatePath("/admin/departments");
   revalidatePath("/");
   revalidatePath("/book");
-  backToDepartments({
-    notice: `${department.name} is now ${nextActive ? "active" : "inactive"}.`,
+  backToIdaras({
+    notice: `${department.name} is now ${nextHai ? "active" : "inactive"}.`,
   });
 }
 
-export async function deleteDepartmentAction(formData: FormData): Promise<void> {
+export async function deleteIdaraAction(formData: FormData): Promise<void> {
   await requireAdmin();
   const id = Number(formData.get("id"));
-  if (!Number.isInteger(id)) backToDepartments({ error: "Department not found." });
+  if (!Number.isInteger(id)) backToIdaras({ error: "Idara not found." });
 
   try {
-    deleteDepartment(id);
+    deleteIdara(id);
   } catch (error) {
-    backToDepartments({ error: error instanceof Error ? error.message : "Could not delete department." });
+    backToIdaras({ error: error instanceof Error ? error.message : "Imeshindikana kufuta idara." });
   }
   revalidatePath("/admin/departments");
   revalidatePath("/");
   revalidatePath("/book");
-  backToDepartments({ notice: "Department deleted." });
+  backToIdaras({ notice: "Idara deleted." });
 }

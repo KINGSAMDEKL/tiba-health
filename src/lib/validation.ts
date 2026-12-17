@@ -1,5 +1,4 @@
-// Tiny validation layer. Every mutation passes through one of these parsers
-// on the server; client-side checks are only a convenience.
+// Validation layer: every mutation passes through one of these parsers on the server.
 
 export type Validated<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -19,13 +18,13 @@ export function validatePatient(raw: {
   const reason = typeof raw.reason === "string" ? raw.reason.trim() : "";
 
   if (patientName.length < 2 || patientName.length > 80) {
-    return { ok: false, error: "Please enter the patient's full name (2-80 characters)." };
+    return { ok: false, error: "Tafadhali weka jina kamili la mgonjwa (herufi 2-80)." };
   }
   if (!/^\+?[0-9][0-9\s-]{7,14}$/.test(patientPhone)) {
-    return { ok: false, error: "Please enter a valid phone number, e.g. +255 712 345 678." };
+    return { ok: false, error: "Tafadhali weka namba sahihi ya simu, mf. +255 712 345 678." };
   }
   if (reason.length > 200) {
-    return { ok: false, error: "Reason for visit must be 200 characters or fewer." };
+    return { ok: false, error: "Sababu ya ziara iwe na herufi 200 au chini." };
   }
   return { ok: true, value: { patientName, patientPhone, reason } };
 }
@@ -52,24 +51,24 @@ export function validateDoctor(raw: {
   const departmentId = Number(raw.departmentId);
 
   if (name.length < 2 || name.length > 80) {
-    return { ok: false, error: "Doctor name must be 2-80 characters." };
+    return { ok: false, error: "Jina la daktari liwe na herufi 2-80." };
   }
   if (title.length > 12) {
-    return { ok: false, error: "Title is too long." };
+    return { ok: false, error: "Cheo ni kirefu kupita kiasi." };
   }
   if (specialty.length < 2 || specialty.length > 60) {
-    return { ok: false, error: "Specialty must be 2-60 characters." };
+    return { ok: false, error: "Utaalamu uwe na herufi 2-60." };
   }
   if (!Number.isInteger(departmentId) || departmentId <= 0) {
-    return { ok: false, error: "Please choose a department." };
+    return { ok: false, error: "Tafadhali chagua idara." };
   }
   if (room.length > 20) {
-    return { ok: false, error: "Room must be 20 characters or fewer." };
+    return { ok: false, error: "Chumba kiwe na herufi 20 au chini." };
   }
   return { ok: true, value: { name, title, specialty, departmentId, room } };
 }
 
-export type DepartmentInput = {
+export type IdaraInput = {
   name: string;
   slug: string;
   description: string;
@@ -84,22 +83,22 @@ export function slugify(value: string): string {
     .slice(0, 60);
 }
 
-export function validateDepartment(raw: {
+export function validateIdara(raw: {
   name: unknown;
   description?: unknown;
-}): Validated<DepartmentInput> {
+}): Validated<IdaraInput> {
   const name = typeof raw.name === "string" ? raw.name.trim().replace(/\s+/g, " ") : "";
   const description = typeof raw.description === "string" ? raw.description.trim() : "";
 
   if (name.length < 2 || name.length > 60) {
-    return { ok: false, error: "Department name must be 2-60 characters." };
+    return { ok: false, error: "Jina la idara liwe na herufi 2-60." };
   }
   const slug = slugify(name);
   if (!slug) {
-    return { ok: false, error: "Department name must contain letters or numbers." };
+    return { ok: false, error: "Jina la idara lazima liwe na herufi au namba." };
   }
   if (description.length > 240) {
-    return { ok: false, error: "Description must be 240 characters or fewer." };
+    return { ok: false, error: "Maelezo yawe na herufi 240 au chini." };
   }
   return { ok: true, value: { name, slug, description } };
 }

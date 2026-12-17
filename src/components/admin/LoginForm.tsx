@@ -14,7 +14,7 @@ export function LoginForm() {
     <form action={formAction} className="space-y-4">
       <div>
         <label htmlFor="email" className={label}>
-          Email address
+          Barua pepe
         </label>
         <input
           id="email"
@@ -29,7 +29,7 @@ export function LoginForm() {
       </div>
       <div>
         <label htmlFor="password" className={label}>
-          Password
+          Neno la siri
         </label>
         <input
           id="password"
@@ -48,8 +48,8 @@ export function LoginForm() {
         </p>
       )}
 
-      <SubmitButton className={`${btnPrimary} w-full`} pendingText="Signing in...">
-        Sign in to admin
+      <SubmitButton className={`${btnPrimary} w-full`} pendingText="Inaingia...">
+        Ingia kwenye usimamizi
       </SubmitButton>
     </form>
   );

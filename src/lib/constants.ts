@@ -35,12 +35,12 @@ export function isAppointmentStatus(value: string): value is AppointmentStatus {
 }
 
 export const STATUS_META: Record<AppointmentStatus, { label: string; pill: string }> = {
-  booked: { label: "Booked", pill: "bg-sky-50 text-sky-700 ring-sky-600/20" },
-  checked_in: { label: "Checked in", pill: "bg-amber-50 text-amber-700 ring-amber-600/20" },
-  in_consultation: { label: "In consultation", pill: "bg-violet-50 text-violet-700 ring-violet-600/20" },
-  completed: { label: "Completed", pill: "bg-emerald-50 text-emerald-700 ring-emerald-600/20" },
-  cancelled: { label: "Cancelled", pill: "bg-rose-50 text-rose-700 ring-rose-600/20" },
-  no_show: { label: "No-show", pill: "bg-zinc-100 text-zinc-600 ring-zinc-500/20" },
+  booked: { label: "Imewekwa", pill: "bg-sky-50 text-sky-700 ring-sky-600/20" },
+  checked_in: { label: "Amesajiliwa", pill: "bg-amber-50 text-amber-700 ring-amber-600/20" },
+  in_consultation: { label: "Anachunguzwa", pill: "bg-violet-50 text-violet-700 ring-violet-600/20" },
+  completed: { label: "Imekamilika", pill: "bg-emerald-50 text-emerald-700 ring-emerald-600/20" },
+  cancelled: { label: "Imeghairiwa", pill: "bg-rose-50 text-rose-700 ring-rose-600/20" },
+  no_show: { label: "Hakufika", pill: "bg-zinc-100 text-zinc-600 ring-zinc-500/20" },
 };
 
 // The state machine: which statuses an appointment may move to from each state.
@@ -55,11 +55,11 @@ export const ALLOWED_TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]>
 };
 
 export const TRANSITION_LABELS: Partial<Record<AppointmentStatus, string>> = {
-  checked_in: "Check in",
-  in_consultation: "Start consultation",
-  completed: "Complete",
-  cancelled: "Cancel",
-  no_show: "No-show",
+  checked_in: "Sajili",
+  in_consultation: "Anza uchunguzi",
+  completed: "Kamilisha",
+  cancelled: "Ghairi",
+  no_show: "Hakufika",
 };
 
 // Statuses that mean "the patient is still expected / being served today".

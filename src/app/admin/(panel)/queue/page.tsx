@@ -7,9 +7,9 @@ import { clinicToday, formatDateLong } from "@/lib/dates";
 import { btnSmall, btnSmallDanger, btnSmallPrimary, card, input } from "@/lib/ui";
 import { callNextAction, updateStatusAction } from "@/server/actions/appointments";
 import { getQueueForDate } from "@/server/repositories/appointments";
-import { listDoctorsWithDepartment } from "@/server/repositories/doctors";
+import { listDoctorsWithIdara } from "@/server/repositories/doctors";
 
-export const metadata = { title: "Live queue" };
+export const metadata = { title: "Foleni" };
 
 type QueuePageProps = {
   searchParams: Promise<{ doctorId?: string }>;
@@ -23,7 +23,7 @@ export default async function AdminQueuePage({ searchParams }: QueuePageProps) {
     parsedDoctorId && Number.isInteger(parsedDoctorId) ? parsedDoctorId : undefined;
 
   const today = clinicToday();
-  const doctors = listDoctorsWithDepartment();
+  const doctors = listDoctorsWithIdara();
   const queue = getQueueForDate(today, doctorId);
 
   const nowServing = queue.filter((a) => a.status === "in_consultation");
@@ -40,18 +40,18 @@ export default async function AdminQueuePage({ searchParams }: QueuePageProps) {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700">
-            Front desk
+            Mapokezi
           </p>
           <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold tracking-tight text-slate-900">
             Live queue
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
               <span className="live-dot size-1.5 rounded-full bg-emerald-500" />
-              Updating
+              Inasasisha
             </span>
           </h1>
           <p className="mt-1 text-sm text-slate-500">
             {formatDateLong(today)}
-            {activeDoctor ? ` · ${activeDoctor.title} ${activeDoctor.name}` : " · all doctors"}
+            {activeDoctor ? ` · ${activeDoctor.title} ${activeDoctor.name}` : " · madaktari wote"}
           </p>
         </div>
 
@@ -75,7 +75,7 @@ export default async function AdminQueuePage({ searchParams }: QueuePageProps) {
             </select>
           </div>
           <button type="submit" className={`${btnSmall} h-10 px-3`}>
-            Apply
+            Chuja
           </button>
         </form>
       </div>
@@ -87,17 +87,17 @@ export default async function AdminQueuePage({ searchParams }: QueuePageProps) {
           <div>
             <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-emerald-400">
               <RefreshIcon className="size-3.5" />
-              Auto-refreshes every 15s
+              Inajisasisha kila sekunde 15
             </p>
             <h2 className="mt-2 text-xl font-bold text-white">
               {waiting.length === 0
-                ? "No one is waiting right now"
+                ? "Hakuna anayesubiri sasa"
                 : `${waiting.length} patient${waiting.length === 1 ? "" : "s"} checked in and waiting`}
             </h2>
             <p className="mt-1 text-sm text-slate-300">
               {waiting.length > 0
-                ? `Next up: ${waiting[0].patient_name} · queue #${String(waiting[0].queue_number).padStart(2, "0")}`
-                : "Check in arriving patients from the expected list below."}
+                ? `Anayefuata: ${waiting[0].patient_name} · queue #${String(waiting[0].queue_number).padStart(2, "0")}`
+                : "Sajili wagonjwa wanaofika kutoka orodha ya wanaotarajiwa hapa chini."}
             </p>
           </div>
           <form action={callNextAction}>
@@ -107,22 +107,22 @@ export default async function AdminQueuePage({ searchParams }: QueuePageProps) {
               pendingText="Calling..."
             >
               <ActivityIcon className="size-4" />
-              Call next patient
+              Ita mgonjwa anayefuata
             </SubmitButton>
           </form>
         </div>
       </section>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        {/* Now serving */}
+        {/* Anahudumiwa sasa */}
         <section className={`${card} overflow-hidden`}>
           <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-            <h2 className="font-bold text-slate-900">Now serving</h2>
+            <h2 className="font-bold text-slate-900">Anahudumiwa sasa</h2>
             <span className="text-xs font-medium text-slate-500">{nowServing.length}</span>
           </div>
           {nowServing.length === 0 ? (
             <p className="px-5 py-10 text-center text-sm text-slate-500">
-              No consultation in progress.
+              Hakuna uchunguzi unaoendelea.
             </p>
           ) : (
             <ul className="divide-y divide-slate-100">
@@ -140,7 +140,7 @@ export default async function AdminQueuePage({ searchParams }: QueuePageProps) {
                     </p>
                     <p className="mt-1 flex items-center gap-1 text-xs text-slate-500">
                       <MapPinIcon className="size-3.5" />
-                      Room {appointment.room}
+                      Chumba {appointment.room}
                       <span className="mx-1 text-slate-300">·</span>
                       <ClockIcon className="size-3.5" />
                       {appointment.scheduled_at.slice(11, 16)}
@@ -150,7 +150,7 @@ export default async function AdminQueuePage({ searchParams }: QueuePageProps) {
                     <input type="hidden" name="id" value={appointment.id} />
                     <input type="hidden" name="status" value="completed" />
                     <SubmitButton className={btnSmallPrimary} pendingText="...">
-                      Complete
+                      Kamilisha
                     </SubmitButton>
                   </form>
                 </li>
@@ -162,12 +162,12 @@ export default async function AdminQueuePage({ searchParams }: QueuePageProps) {
         {/* Waiting */}
         <section className={`${card} overflow-hidden`}>
           <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-            <h2 className="font-bold text-slate-900">Checked in · waiting</h2>
+            <h2 className="font-bold text-slate-900">Wamesajiliwa · wanasubiri</h2>
             <span className="text-xs font-medium text-slate-500">{waiting.length}</span>
           </div>
           {waiting.length === 0 ? (
             <p className="px-5 py-10 text-center text-sm text-slate-500">
-              Nobody is checked in yet.
+              Hakuna aliyesajiliwa bado.
             </p>
           ) : (
             <ul className="divide-y divide-slate-100">
@@ -182,7 +182,7 @@ export default async function AdminQueuePage({ searchParams }: QueuePageProps) {
                         {appointment.patient_name}
                       </p>
                       <p className="truncate text-xs text-slate-500">
-                        {appointment.doctor_title} {appointment.doctor_name} · Room{" "}
+                        {appointment.doctor_title} {appointment.doctor_name} · Chumba{" "}
                         {appointment.room}
                       </p>
                     </div>
@@ -193,21 +193,21 @@ export default async function AdminQueuePage({ searchParams }: QueuePageProps) {
                       <input type="hidden" name="id" value={appointment.id} />
                       <input type="hidden" name="status" value="in_consultation" />
                       <SubmitButton className={btnSmallPrimary} pendingText="...">
-                        Start consultation
+                        Anza uchunguzi
                       </SubmitButton>
                     </form>
                     <form action={updateStatusAction}>
                       <input type="hidden" name="id" value={appointment.id} />
                       <input type="hidden" name="status" value="no_show" />
                       <SubmitButton className={btnSmall} pendingText="...">
-                        No-show
+                        Hakufika
                       </SubmitButton>
                     </form>
                     <form action={updateStatusAction}>
                       <input type="hidden" name="id" value={appointment.id} />
                       <input type="hidden" name="status" value="cancelled" />
                       <SubmitButton className={btnSmallDanger} pendingText="...">
-                        Cancel
+                        Ghairi
                       </SubmitButton>
                     </form>
                   </div>
@@ -221,23 +221,23 @@ export default async function AdminQueuePage({ searchParams }: QueuePageProps) {
       {/* Expected today */}
       <section className={`${card} mt-6 overflow-hidden`}>
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-          <h2 className="font-bold text-slate-900">Expected today · not checked in</h2>
+          <h2 className="font-bold text-slate-900">Wanaotarajiwa leo · hawajasajiliwa</h2>
           <span className="text-xs font-medium text-slate-500">{expected.length}</span>
         </div>
         {expected.length === 0 ? (
           <p className="px-5 py-10 text-center text-sm text-slate-500">
-            Everyone expected today has been seen or checked in.
+            Kila anayetarajiwa leo ameonekana au amesajiliwa.
           </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-left text-sm">
               <thead className="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
                 <tr>
-                  <th className="px-5 py-2.5 font-semibold">Queue</th>
-                  <th className="px-5 py-2.5 font-semibold">Patient</th>
-                  <th className="px-5 py-2.5 font-semibold">Doctor</th>
-                  <th className="px-5 py-2.5 font-semibold">Time</th>
-                  <th className="px-5 py-2.5 text-right font-semibold">Action</th>
+                  <th className="px-5 py-2.5 font-semibold">Foleni</th>
+                  <th className="px-5 py-2.5 font-semibold">Mgonjwa</th>
+                  <th className="px-5 py-2.5 font-semibold">Daktari</th>
+                  <th className="px-5 py-2.5 font-semibold">Muda</th>
+                  <th className="px-5 py-2.5 text-right font-semibold">Kitendo</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -252,7 +252,7 @@ export default async function AdminQueuePage({ searchParams }: QueuePageProps) {
                     </td>
                     <td className="px-5 py-3 text-slate-700">
                       {appointment.doctor_title} {appointment.doctor_name}
-                      <p className="text-xs text-slate-500">Room {appointment.room}</p>
+                      <p className="text-xs text-slate-500">Chumba {appointment.room}</p>
                     </td>
                     <td className="px-5 py-3 font-mono text-slate-700">
                       {appointment.scheduled_at.slice(11, 16)}
@@ -263,14 +263,14 @@ export default async function AdminQueuePage({ searchParams }: QueuePageProps) {
                           <input type="hidden" name="id" value={appointment.id} />
                           <input type="hidden" name="status" value="checked_in" />
                           <SubmitButton className={btnSmallPrimary} pendingText="...">
-                            Check in
+                            Sajili
                           </SubmitButton>
                         </form>
                         <form action={updateStatusAction}>
                           <input type="hidden" name="id" value={appointment.id} />
                           <input type="hidden" name="status" value="cancelled" />
                           <SubmitButton className={btnSmallDanger} pendingText="...">
-                            Cancel
+                            Ghairi
                           </SubmitButton>
                         </form>
                       </div>
@@ -284,7 +284,7 @@ export default async function AdminQueuePage({ searchParams }: QueuePageProps) {
       </section>
 
       <p className="mt-4 text-xs text-slate-500">
-        {finished.length} completed today · {missed.length} cancelled or no-show
+        {finished.length} wamekamilika leo · {missed.length} wameghairi au hawakufika
       </p>
     </div>
   );

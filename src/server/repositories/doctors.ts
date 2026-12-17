@@ -12,7 +12,7 @@ export type Doctor = {
   created_at: string;
 };
 
-export type DoctorWithDepartment = Doctor & {
+export type DoctorWithIdara = Doctor & {
   department_name: string;
   department_slug: string;
 };
@@ -23,17 +23,17 @@ const WITH_DEPARTMENT = `
   JOIN departments dep ON dep.id = d.department_id
 `;
 
-export function listDoctorsWithDepartment(includeInactive = false): DoctorWithDepartment[] {
-  const where = includeInactive ? "" : "WHERE d.is_active = 1";
+export function listDoctorsWithIdara(includeImezimwa = false): DoctorWithIdara[] {
+  const where = includeImezimwa ? "" : "WHERE d.is_active = 1";
   return getDb()
     .prepare(`${WITH_DEPARTMENT} ${where} ORDER BY dep.name COLLATE NOCASE, d.name COLLATE NOCASE`)
-    .all() as unknown as DoctorWithDepartment[];
+    .all() as unknown as DoctorWithIdara[];
 }
 
-export function getDoctor(id: number): DoctorWithDepartment | undefined {
+export function getDoctor(id: number): DoctorWithIdara | undefined {
   return getDb()
     .prepare(`${WITH_DEPARTMENT} WHERE d.id = ?`)
-    .get(id) as unknown as DoctorWithDepartment | undefined;
+    .get(id) as unknown as DoctorWithIdara | undefined;
 }
 
 export function createDoctor(input: DoctorInput): number {
@@ -49,7 +49,7 @@ export function updateDoctor(id: number, input: DoctorInput): void {
     .run(input.name, input.title, input.specialty, input.departmentId, input.room, id);
 }
 
-export function setDoctorActive(id: number, active: boolean): void {
+export function setDoctorHai(id: number, active: boolean): void {
   getDb().prepare("UPDATE doctors SET is_active = ? WHERE id = ?").run(active ? 1 : 0, id);
 }
 
@@ -62,7 +62,7 @@ export function countAppointmentsForDoctor(id: number): number {
 
 export function deleteDoctor(id: number): void {
   if (countAppointmentsForDoctor(id) > 0) {
-    throw new Error("This doctor has appointments on record. Deactivate the doctor instead of deleting.");
+    throw new Error("This doctor has appointments on record. Zima the doctor instead of deleting.");
   }
   getDb().prepare("DELETE FROM doctors WHERE id = ?").run(id);
 }

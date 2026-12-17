@@ -3,16 +3,16 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "Tiba Health — Book a doctor, skip the queue",
+    default: "Tiba Health — Weka miadi, epuka foleni",
     template: "%s · Tiba Health",
   },
   description:
-    "Tiba Health is an outpatient clinic in Dar es Salaam. Book appointments online, get an instant reference and follow your live queue position.",
+    "Tiba Health ni kliniki ya wagonjwa wa nje jijini Dar es Salaam. Weka miadi mtandaoni, pata kumbukumbu ya papo hapo na ufuatilie nafasi yako kwenye foleni.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="sw" suppressHydrationWarning>
       <body className="min-h-screen bg-slate-50 text-slate-900 antialiased">{children}</body>
     </html>
   );

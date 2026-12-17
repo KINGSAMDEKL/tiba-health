@@ -11,18 +11,18 @@ import {
 } from "@/components/icons";
 
 const NAV_ITEMS = [
-  { href: "/admin", label: "Overview", icon: GridIcon, exact: true },
-  { href: "/admin/appointments", label: "Appointments", icon: CalendarIcon, exact: false },
-  { href: "/admin/queue", label: "Live queue", icon: ActivityIcon, exact: false },
-  { href: "/admin/doctors", label: "Doctors", icon: StethoscopeIcon, exact: false },
-  { href: "/admin/departments", label: "Departments", icon: BuildingIcon, exact: false },
+  { href: "/admin", label: "Muhtasari", icon: GridIcon, exact: true },
+  { href: "/admin/appointments", label: "Miadi", icon: CalendarIcon, exact: false },
+  { href: "/admin/queue", label: "Foleni", icon: ActivityIcon, exact: false },
+  { href: "/admin/doctors", label: "Madaktari", icon: StethoscopeIcon, exact: false },
+  { href: "/admin/departments", label: "Idara", icon: BuildingIcon, exact: false },
 ] as const;
 
 export function AdminNav() {
   const pathname = usePathname();
 
   return (
-    <nav className="flex gap-1 overflow-x-auto lg:flex-col lg:gap-0.5" aria-label="Admin">
+    <nav className="flex gap-1 overflow-x-auto lg:flex-col lg:gap-0.5" aria-label="Usimamizi">
       {NAV_ITEMS.map((item) => {
         const active = item.exact ? pathname === item.href : pathname.startsWith(item.href);
         return (

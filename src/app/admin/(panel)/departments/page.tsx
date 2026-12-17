@@ -10,35 +10,35 @@ import {
   label,
 } from "@/lib/ui";
 import {
-  createDepartmentAction,
-  deleteDepartmentAction,
-  toggleDepartmentAction,
-  updateDepartmentAction,
+  createIdaraAction,
+  deleteIdaraAction,
+  toggleIdaraAction,
+  updateIdaraAction,
 } from "@/server/actions/departments";
-import { listDepartmentsWithCounts } from "@/server/repositories/departments";
+import { listIdarasWithCounts } from "@/server/repositories/departments";
 
-export const metadata = { title: "Departments" };
+export const metadata = { title: "Idaras" };
 
-type DepartmentsPageProps = {
+type IdarasPageProps = {
   searchParams: Promise<{ notice?: string; error?: string }>;
 };
 
-export default async function AdminDepartmentsPage({ searchParams }: DepartmentsPageProps) {
+export default async function AdminIdarasPage({ searchParams }: IdarasPageProps) {
   await requireAdmin();
   const { notice, error } = await searchParams;
 
-  const departments = listDepartmentsWithCounts(true);
+  const departments = listIdarasWithCounts(true);
   const activeCount = departments.filter((department) => department.is_active).length;
 
   return (
     <div>
       <div>
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700">
-          Clinic structure
+          Muundo wa kliniki
         </p>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Departments</h1>
+        <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Idaras</h1>
         <p className="mt-1 text-sm text-slate-500">
-          {departments.length} total · {activeCount} active. Departments with doctors cannot be
+          {departments.length} total · {activeCount} active. Idaras with doctors cannot be
           deleted until those doctors are moved.
         </p>
       </div>
@@ -58,12 +58,12 @@ export default async function AdminDepartmentsPage({ searchParams }: Departments
       <section className={`${card} mt-6 p-5`}>
         <h2 className="flex items-center gap-2 font-bold text-slate-900">
           <PlusIcon className="size-4 text-emerald-600" />
-          Add a department
+          Ongeza idara
         </h2>
-        <form action={createDepartmentAction} className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[220px_1fr_auto]">
+        <form action={createIdaraAction} className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[220px_1fr_auto]">
           <div>
             <label htmlFor="dept-name" className={label}>
-              Name
+              Jina
             </label>
             <input
               id="dept-name"
@@ -77,18 +77,18 @@ export default async function AdminDepartmentsPage({ searchParams }: Departments
           </div>
           <div>
             <label htmlFor="dept-description" className={label}>
-              Description
+              Maelezo
             </label>
             <input
               id="dept-description"
               name="description"
               maxLength={240}
-              placeholder="One line shown on the public site"
+              placeholder="Maelezo mafupi yanayoonekana kwenye tovuti"
               className={input}
             />
           </div>
           <div className="flex items-end">
-            <SubmitButton pendingText="Creating...">Create department</SubmitButton>
+            <SubmitButton pendingText="Creating...">Unda idara</SubmitButton>
           </div>
         </form>
         <p className="mt-2 text-xs text-slate-400">
@@ -104,7 +104,7 @@ export default async function AdminDepartmentsPage({ searchParams }: Departments
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="font-bold text-slate-900">{department.name}</p>
-                <p className="text-sm text-slate-600">{department.description || "No description"}</p>
+                <p className="text-sm text-slate-600">{department.description || "Hakuna maelezo"}</p>
                 <p className="mt-1 font-mono text-xs text-slate-400">/{department.slug}</p>
               </div>
 
@@ -119,18 +119,18 @@ export default async function AdminDepartmentsPage({ searchParams }: Departments
                       : "bg-slate-100 text-slate-500 ring-slate-500/20"
                   }`}
                 >
-                  {department.is_active ? "Active" : "Inactive"}
+                  {department.is_active ? "Hai" : "Imezimwa"}
                 </span>
-                <form action={toggleDepartmentAction}>
+                <form action={toggleIdaraAction}>
                   <input type="hidden" name="id" value={department.id} />
                   <SubmitButton className={btnSmall} pendingText="...">
-                    {department.is_active ? "Deactivate" : "Activate"}
+                    {department.is_active ? "Zima" : "Washa"}
                   </SubmitButton>
                 </form>
-                <form action={deleteDepartmentAction}>
+                <form action={deleteIdaraAction}>
                   <input type="hidden" name="id" value={department.id} />
-                  <SubmitButton className={btnSmallDanger} pendingText="Deleting...">
-                    Delete
+                  <SubmitButton className={btnSmallDanger} pendingText="Inafuta...">
+                    Futa
                   </SubmitButton>
                 </form>
               </div>
@@ -138,16 +138,16 @@ export default async function AdminDepartmentsPage({ searchParams }: Departments
 
             <details className="mt-3">
               <summary className="cursor-pointer text-xs font-semibold text-emerald-700 hover:underline">
-                Edit details
+                Hariri taarifa
               </summary>
               <form
-                action={updateDepartmentAction}
+                action={updateIdaraAction}
                 className="mt-3 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2 lg:grid-cols-[220px_1fr_auto]"
               >
                 <input type="hidden" name="id" value={department.id} />
                 <div>
                   <label className={label} htmlFor={`dept-name-${department.id}`}>
-                    Name
+                    Jina
                   </label>
                   <input
                     id={`dept-name-${department.id}`}
@@ -159,7 +159,7 @@ export default async function AdminDepartmentsPage({ searchParams }: Departments
                 </div>
                 <div>
                   <label className={label} htmlFor={`dept-description-${department.id}`}>
-                    Description
+                    Maelezo
                   </label>
                   <input
                     id={`dept-description-${department.id}`}
@@ -169,8 +169,8 @@ export default async function AdminDepartmentsPage({ searchParams }: Departments
                   />
                 </div>
                 <div className="flex items-end">
-                  <SubmitButton className={btnSmallPrimary} pendingText="Saving...">
-                    Save changes
+                  <SubmitButton className={btnSmallPrimary} pendingText="Inahifadhi...">
+                    Hifadhi mabadiliko
                   </SubmitButton>
                 </div>
               </form>

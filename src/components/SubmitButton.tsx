@@ -8,7 +8,7 @@ import { btnPrimary } from "@/lib/ui";
 export function SubmitButton({
   children,
   className = btnPrimary,
-  pendingText = "Working...",
+  pendingText = "Inafanyika...",
 }: {
   children: ReactNode;
   className?: string;

@@ -69,7 +69,7 @@ export function isSlotInPast(date: string, time: string): boolean {
 
 export function formatDateLong(date: string): string {
   const d = new Date(`${date}T00:00:00Z`);
-  return new Intl.DateTimeFormat("en-GB", {
+  return new Intl.DateTimeFormat("sw", {
     weekday: "short",
     day: "numeric",
     month: "short",
@@ -84,9 +84,9 @@ export function dateChip(date: string): DateChip {
   const d = new Date(`${date}T00:00:00Z`);
   return {
     date,
-    weekday: new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" }).format(d),
-    day: new Intl.DateTimeFormat("en-GB", { day: "2-digit", timeZone: "UTC" }).format(d),
-    month: new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" }).format(d),
+    weekday: new Intl.DateTimeFormat("sw", { weekday: "short", timeZone: "UTC" }).format(d),
+    day: new Intl.DateTimeFormat("sw", { day: "2-digit", timeZone: "UTC" }).format(d),
+    month: new Intl.DateTimeFormat("sw", { month: "short", timeZone: "UTC" }).format(d),
     isToday: date === clinicToday(),
   };
 }

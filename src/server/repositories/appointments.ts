@@ -5,7 +5,7 @@ import { generateReference } from "@/lib/reference";
 
 export class SlotTakenError extends Error {
   constructor() {
-    super("That time slot has just been taken. Please pick another one.");
+    super("Nafasi hiyo imechukuliwa sasa hivi. Tafadhali chagua nyingine.");
     this.name = "SlotTakenError";
   }
 }
@@ -115,7 +115,7 @@ export function getAppointmentById(id: number): AppointmentDetail | undefined {
   return getDb().prepare(`${DETAIL_SELECT} WHERE a.id = ?`).get(id) as unknown as AppointmentDetail | undefined;
 }
 
-export type AppointmentFilter = {
+export type AppointmentChuja = {
   date?: string;
   status?: AppointmentStatus;
   doctorId?: number;
@@ -124,7 +124,7 @@ export type AppointmentFilter = {
   order?: "asc" | "desc";
 };
 
-export function listAppointments(filter: AppointmentFilter = {}): AppointmentDetail[] {
+export function listAppointments(filter: AppointmentChuja = {}): AppointmentDetail[] {
   const clauses: string[] = [];
   const params: (string | number)[] = [];
 
@@ -232,11 +232,11 @@ export function upcomingCount(days = 7): number {
 // Applies the status state machine from lib/constants on the server.
 export function updateAppointmentStatus(id: number, next: AppointmentStatus): { ok: boolean; error?: string } {
   const appointment = getAppointmentById(id);
-  if (!appointment) return { ok: false, error: "Appointment not found." };
+  if (!appointment) return { ok: false, error: "Miadi haipatikani." };
   if (!ALLOWED_TRANSITIONS[appointment.status].includes(next)) {
     return {
       ok: false,
-      error: `Cannot change an appointment from "${STATUS_META[appointment.status].label}" to "${STATUS_META[next].label}".`,
+      error: `Haiwezi kubadilisha miadi kutoka "${STATUS_META[appointment.status].label}" kwenda "${STATUS_META[next].label}".`,
     };
   }
   getDb()

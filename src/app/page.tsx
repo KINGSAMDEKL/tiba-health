@@ -17,8 +17,8 @@ import { ACTIVE_STATUSES } from "@/lib/constants";
 import { clinicToday } from "@/lib/dates";
 import { btnPrimary, btnSecondary, card, eyebrow, sectionTitle } from "@/lib/ui";
 import { getQueueForDate, statsForDate } from "@/server/repositories/appointments";
-import { listDepartmentsWithCounts } from "@/server/repositories/departments";
-import { listDoctorsWithDepartment } from "@/server/repositories/doctors";
+import { listIdarasWithCounts } from "@/server/repositories/departments";
+import { listDoctorsWithIdara } from "@/server/repositories/doctors";
 
 export const dynamic = "force-dynamic";
 
@@ -32,8 +32,8 @@ const DEPT_COLORS = [
 
 export default function HomePage() {
   const today = clinicToday();
-  const departments = listDepartmentsWithCounts();
-  const doctors = listDoctorsWithDepartment();
+  const departments = listIdarasWithCounts();
+  const doctors = listDoctorsWithIdara();
   const stats = statsForDate(today);
   const todayQueue = getQueueForDate(today).filter((a) =>
     (ACTIVE_STATUSES as string[]).includes(a.status),
@@ -59,27 +59,27 @@ export default function HomePage() {
             <div>
               <span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
                 <span className="live-dot size-1.5 rounded-full bg-emerald-500" />
-                Outpatient clinic · Dar es Salaam
+                Kliniki ya wagonjwa wa nje · Dar es Salaam
               </span>
               <h1 className="mt-6 text-4xl font-extrabold tracking-tight text-slate-900 sm:text-5xl sm:leading-[1.08]">
-                Skip the queue. Book your doctor visit in{" "}
-                <span className="text-emerald-600">under a minute.</span>
+                Epuka foleni. Weka miadi ya daktari{" "}
+                <span className="text-emerald-600">kwa chini ya dakika moja.</span>
               </h1>
               <p className="mt-5 max-w-xl text-base leading-relaxed text-slate-600 sm:text-lg">
-                Choose a department, pick a specialist and reserve one of today&apos;s consultation
-                slots. You get an instant reference and a live view of your place in the queue.
+                Chagua idara, mchague mtaalamu na hifadhi nafasi ya uchunguzi. Utapata kumbukumbu ya
+                papo hapo na kuona nafasi yako kwenye foleni moja kwa moja.
               </p>
               <div className="mt-8 flex flex-wrap items-center gap-3">
                 <Link href="/book" className={btnPrimary}>
-                  Book appointment
+                  Weka miadi
                   <ArrowRightIcon className="size-4" />
                 </Link>
                 <a href="#track" className={btnSecondary}>
-                  Track my appointment
+                  Fuatilia miadi yangu
                 </a>
               </div>
               <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-slate-600">
-                {["Free to book", "No account needed", "Instant reference"].map((item) => (
+                {["Bila malipo", "Hakuna akaunti", "Kumbukumbu ya papo hapo"].map((item) => (
                   <li key={item} className="inline-flex items-center gap-1.5">
                     <CheckIcon className="size-4 text-emerald-600" />
                     {item}
@@ -94,11 +94,11 @@ export default function HomePage() {
               <div className={`${card} relative overflow-hidden p-6 sm:p-7`}>
                 <div className="flex items-center justify-between">
                   <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
-                    Live queue · today
+                    Foleni · leo
                   </p>
                   <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
                     <span className="live-dot size-2 rounded-full bg-emerald-500" />
-                    Live
+                    Moja kwa moja
                   </span>
                 </div>
 
@@ -106,11 +106,11 @@ export default function HomePage() {
                   <>
                     <div className="mt-6 flex items-end justify-between gap-4">
                       <div>
-                        <p className="text-xs font-medium text-slate-500">Now in the clinic</p>
+                        <p className="text-xs font-medium text-slate-500">Sasa kliniki</p>
                         <p className="mt-1 text-6xl font-extrabold tracking-tight text-slate-900">
                           {String(featured.queue_number).padStart(2, "0")}
                         </p>
-                        <p className="mt-1 text-sm text-slate-500">queue number</p>
+                        <p className="mt-1 text-sm text-slate-500">namba ya foleni</p>
                       </div>
                       <StatusPill status={featured.status} />
                     </div>
@@ -129,7 +129,7 @@ export default function HomePage() {
                         </div>
                         <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-slate-700">
                           <MapPinIcon className="size-4 text-emerald-600" />
-                          Room {featured.room}
+                          Chumba {featured.room}
                         </div>
                       </div>
                     </div>
@@ -137,16 +137,16 @@ export default function HomePage() {
                 ) : (
                   <div className="mt-8 rounded-xl bg-slate-50 p-6 text-center">
                     <TicketIcon className="mx-auto size-8 text-emerald-600" />
-                    <p className="mt-3 font-semibold text-slate-900">No appointments yet today</p>
+                    <p className="mt-3 font-semibold text-slate-900">Hakuna miadi leo bado</p>
                     <p className="mt-1 text-sm text-slate-500">
-                      Book the first slot and you will see it here.
+                      Weka nafasi ya kwanza nayo itaonekana hapa.
                     </p>
                   </div>
                 )}
 
                 <div className="mt-5 flex items-center justify-between rounded-xl bg-emerald-50 px-4 py-3 text-sm">
-                  <span className="font-medium text-emerald-900">Waiting right now</span>
-                  <span className="font-bold text-emerald-700">{waitingCount} patients</span>
+                  <span className="font-medium text-emerald-900">Wanaosubiri sasa</span>
+                  <span className="font-bold text-emerald-700">{waitingCount} wagonjwa</span>
                 </div>
               </div>
             </div>
@@ -157,10 +157,10 @@ export default function HomePage() {
         <section className="border-y border-slate-200 bg-white">
           <div className="mx-auto grid w-full max-w-6xl grid-cols-2 gap-px overflow-hidden px-4 sm:px-6 lg:grid-cols-4">
             {[
-              { icon: BuildingIcon, value: departments.length, label: "Departments" },
-              { icon: UsersIcon, value: doctors.length, label: "Doctors on the team" },
-              { icon: CalendarIcon, value: stats.total, label: "Appointments booked today" },
-              { icon: ClockIcon, value: 10, label: "Consultation slots per doctor" },
+              { icon: BuildingIcon, value: departments.length, label: "Idara" },
+              { icon: UsersIcon, value: doctors.length, label: "Madaktari kwenye timu" },
+              { icon: CalendarIcon, value: stats.total, label: "Miadi yaliyowekwa leo" },
+              { icon: ClockIcon, value: 10, label: "Nafasi za uchunguzi kwa daktari" },
             ].map((item) => (
               <div key={item.label} className="flex items-center gap-4 py-7 pl-1 sm:pl-4">
                 <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700">
@@ -177,13 +177,13 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* Departments */}
+        {/* Idaras */}
         <section id="departments" className="mx-auto w-full max-w-6xl px-4 py-20 sm:px-6">
           <div className="max-w-2xl">
-            <p className={eyebrow}>Departments</p>
-            <h2 className={`${sectionTitle} mt-2`}>Care for every stage of life</h2>
+            <p className={eyebrow}>Idara</p>
+            <h2 className={`${sectionTitle} mt-2`}>Huduma kwa kila hatua ya maisha</h2>
             <p className="mt-3 text-slate-600">
-              Pick the department you need. Each one has its own specialists and dedicated rooms.
+              Chagua idara unayohitaji. Kila idara ina wataalam wake na vyumba vyake maalum.
             </p>
           </div>
 
@@ -207,10 +207,11 @@ export default function HomePage() {
                 </p>
                 <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4">
                   <span className="text-sm font-medium text-slate-500">
-                    {department.doctor_count} {department.doctor_count === 1 ? "doctor" : "doctors"}
+                    {department.doctor_count}{" "}
+                    {department.doctor_count === 1 ? "daktari" : "madaktari"}
                   </span>
                   <span className="inline-flex items-center gap-1 text-sm font-semibold text-emerald-700">
-                    Book now
+                    Weka miadi
                     <ArrowRightIcon className="size-4 transition group-hover:translate-x-0.5" />
                   </span>
                 </div>
@@ -223,25 +224,27 @@ export default function HomePage() {
         <section id="how-it-works" className="border-y border-slate-200 bg-white">
           <div className="mx-auto w-full max-w-6xl px-4 py-20 sm:px-6">
             <div className="max-w-2xl">
-              <p className={eyebrow}>How it works</p>
-              <h2 className={`${sectionTitle} mt-2`}>From booking to consultation in 3 steps</h2>
+              <p className={eyebrow}>Jinsi inavyofanya kazi</p>
+              <h2 className={`${sectionTitle} mt-2`}>
+                Kutoka kuweka miadi hadi uchunguzi kwa hatua 3
+              </h2>
             </div>
             <div className="mt-12 grid gap-8 md:grid-cols-3">
               {[
                 {
                   step: "01",
-                  title: "Choose a doctor and time",
-                  text: "Pick a department, choose a specialist and reserve any free slot up to 14 days ahead. Taken slots are hidden live.",
+                  title: "Chagua daktari na muda",
+                  text: "Chagua idara, mchague mtaalamu na hifadhi nafasi yoyote iliyo wazi hadi siku 14 zijazo. Nafasi zilizochukuliwa hazionyeshwi.",
                 },
                 {
                   step: "02",
-                  title: "Get your reference and queue number",
-                  text: "Your booking is confirmed instantly with a short reference like TB-7KQ4ZP and a queue number for the day.",
+                  title: "Pata kumbukumbu na namba ya foleni",
+                  text: "Miadi yako inathibitishwa papo hapo kwa kumbukumbu fupi kama TB-7KQ4ZP na namba ya foleni ya siku hiyo.",
                 },
                 {
                   step: "03",
-                  title: "Arrive, check in, follow live",
-                  text: "Reception checks you in, you see your status update on your phone and the doctor calls you in queue order.",
+                  title: "Fika, sajili, fuatilia moja kwa moja",
+                  text: "Mapokezi yanakusajili, unaona hali ikibadilika kwenye simu yako na daktari anakuita kwa mpangilio wa foleni.",
                 },
               ].map((item) => (
                 <div key={item.step} className="relative">
@@ -260,11 +263,11 @@ export default function HomePage() {
         <section id="doctors" className="mx-auto w-full max-w-6xl px-4 py-20 sm:px-6">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div className="max-w-2xl">
-              <p className={eyebrow}>Our doctors</p>
-              <h2 className={`${sectionTitle} mt-2`}>Experienced specialists, one team</h2>
+              <p className={eyebrow}>Madaktari wetu</p>
+              <h2 className={`${sectionTitle} mt-2`}>Wataalam wenye uzoefu, timu moja</h2>
             </div>
             <Link href="/book" className={`${btnSecondary} hidden sm:inline-flex`}>
-              See all availability
+              Ona nafasi zote
               <ArrowRightIcon className="size-4" />
             </Link>
           </div>
@@ -285,7 +288,7 @@ export default function HomePage() {
                   </h3>
                   <p className="text-sm text-emerald-700">{doctor.specialty}</p>
                   <p className="mt-1.5 text-sm text-slate-500">
-                    {doctor.department_name} · Room {doctor.room}
+                    {doctor.department_name} · Chumba {doctor.room}
                   </p>
                 </div>
               </div>
@@ -300,20 +303,20 @@ export default function HomePage() {
             <div className="relative grid items-center gap-8 md:grid-cols-2">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-400">
-                  Already booked?
+                  Umeshajiwekea miadi?
                 </p>
                 <h2 className="mt-3 text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                  Track your appointment and queue position
+                  Fuatilia miadi yako na nafasi yako kwenye foleni
                 </h2>
                 <p className="mt-3 text-sm leading-relaxed text-slate-300">
-                  Enter the reference from your confirmation page. The status updates live while you
-                  wait at the clinic.
+                  Weka kumbukumbu uliyopewa kwenye ukurasa wa uthibitisho. Hali inabadilika moja kwa
+                  moja ukiwa kliniki.
                 </p>
               </div>
               <div className="rounded-2xl bg-white/10 p-4 backdrop-blur">
                 <TrackForm />
                 <p className="mt-3 text-xs text-slate-300">
-                  Example format: <span className="font-mono text-emerald-300">TB-XXXXXX</span>
+                  Mfano: <span className="font-mono text-emerald-300">TB-XXXXXX</span>
                 </p>
               </div>
             </div>

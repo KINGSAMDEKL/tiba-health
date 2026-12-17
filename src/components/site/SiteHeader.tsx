@@ -18,13 +18,13 @@ export function SiteHeader() {
 
         <nav className="hidden items-center gap-7 text-sm font-medium text-slate-600 md:flex">
           <Link href="/#departments" className="transition hover:text-emerald-700">
-            Departments
+            Idara
           </Link>
           <Link href="/#how-it-works" className="transition hover:text-emerald-700">
-            How it works
+            Inavyofanya kazi
           </Link>
           <Link href="/#doctors" className="transition hover:text-emerald-700">
-            Our doctors
+            Madaktari wetu
           </Link>
         </nav>
 
@@ -33,7 +33,7 @@ export function SiteHeader() {
             <TrackForm compact />
           </div>
           <Link href="/book" className={`${btnPrimary} h-10 px-3.5 text-xs sm:text-sm`}>
-            Book appointment
+            Weka miadi
           </Link>
         </div>
       </div>
