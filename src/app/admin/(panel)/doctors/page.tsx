@@ -41,7 +41,7 @@ export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProp
   return (
     <div>
       <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700">Team</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand-700">Team</p>
         <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Madaktari</h1>
         <p className="mt-1 text-sm text-slate-500">
           {doctors.length} total · {activeCount} hai. Madaktari wasio hai hawaonekani kwenye ukurasa wa
@@ -63,7 +63,7 @@ export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProp
       {/* Ongeza daktari */}
       <section className={`${card} mt-6 p-5`}>
         <h2 className="flex items-center gap-2 font-bold text-slate-900">
-          <PlusIcon className="size-4 text-emerald-600" />
+          <PlusIcon className="size-4 text-brand-600" />
           Ongeza daktari
         </h2>
         <form action={createDoctorAction} className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
@@ -158,7 +158,7 @@ export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProp
                   <p className="font-bold text-slate-900">
                     {doctor.title} {doctor.name}
                   </p>
-                  <p className="text-sm text-emerald-700">{doctor.specialty}</p>
+                  <p className="text-sm text-brand-700">{doctor.specialty}</p>
                   <p className="mt-0.5 text-xs text-slate-500">
                     {doctor.department_name}
                     {doctor.room ? ` · Chumba ${doctor.room}` : ""}
@@ -192,7 +192,7 @@ export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProp
             </div>
 
             <details className="mt-3">
-              <summary className="cursor-pointer text-xs font-semibold text-emerald-700 hover:underline">
+              <summary className="cursor-pointer text-xs font-semibold text-brand-700 hover:underline">
                 Hariri taarifa
               </summary>
               <form
@@ -276,7 +276,7 @@ export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProp
             </details>
 
             <details className="mt-3">
-              <summary className="cursor-pointer text-xs font-semibold text-emerald-700 hover:underline">
+              <summary className="cursor-pointer text-xs font-semibold text-brand-700 hover:underline">
                 Ratiba ya wiki
               </summary>
               <form
@@ -319,7 +319,7 @@ export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProp
                                   value={slot}
                                   defaultChecked={daySlots.includes(slot)}
                                   aria-label={`${day.label} ${slot}`}
-                                  className="size-4 accent-emerald-600"
+                                  className="size-4 accent-brand-600"
                                 />
                               </td>
                             ))}

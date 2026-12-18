@@ -5,7 +5,7 @@ import { SiteFooter } from "@/components/site/SiteFooter";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { StatusPill } from "@/components/StatusPill";
 import { CheckIcon, ClockIcon, MapPinIcon, StethoscopeIcon, TicketIcon } from "@/components/icons";
-import { ACTIVE_STATUSES, type AppointmentStatus } from "@/lib/constants";
+import { ACTIVE_STATUSES, CLINIC, type AppointmentStatus } from "@/lib/constants";
 import { clinicToday, formatDateLong } from "@/lib/dates";
 import { btnPrimary, btnSecondary, card, eyebrow } from "@/lib/ui";
 import { getAppointmentByReference, queuePositionFor } from "@/server/repositories/appointments";
@@ -54,8 +54,8 @@ export default async function AppointmentPage({
       <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-10 sm:px-6">
         <div className="text-center">
           {isHaiToday ? (
-            <span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
-              <span className="live-dot size-1.5 rounded-full bg-emerald-500" />
+            <span className="inline-flex items-center gap-2 rounded-full border border-brand-200 bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-800">
+              <span className="live-dot size-1.5 rounded-full bg-brand-500" />
               Inajisasisha yenyewe
             </span>
           ) : (
@@ -76,21 +76,21 @@ export default async function AppointmentPage({
         <section className={`${card} mt-8 overflow-hidden`}>
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-dashed border-slate-200 bg-slate-50/60 px-5 py-4 sm:px-7">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-700">
-              <TicketIcon className="size-4 text-emerald-600" />
-              Tiba Health · Kliniki ya wagonjwa wa nje
+              <TicketIcon className="size-4 text-brand-600" />
+              {CLINIC.name} · Kliniki ya wagonjwa wa nje
             </div>
             <StatusPill status={appointment.status} />
           </div>
 
           <div className="grid gap-6 px-5 py-6 sm:grid-cols-[150px_1fr] sm:px-7">
-            <div className="rounded-2xl bg-emerald-600 px-4 py-5 text-center text-white shadow-sm">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-emerald-100">
+            <div className="rounded-2xl bg-brand-600 px-4 py-5 text-center text-white shadow-sm">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brand-100">
                 Namba ya foleni
               </p>
               <p className="mt-1 text-5xl font-extrabold tracking-tight">
                 {String(appointment.queue_number).padStart(2, "0")}
               </p>
-              <p className="mt-1 text-xs text-emerald-100">
+              <p className="mt-1 text-xs text-brand-100">
                 {formatDateLong(appointment.queue_date)}
               </p>
             </div>
@@ -108,7 +108,7 @@ export default async function AppointmentPage({
                   Daktari
                 </dt>
                 <dd className="mt-1 flex items-center gap-1.5 font-semibold text-slate-900">
-                  <StethoscopeIcon className="size-4 text-emerald-600" />
+                  <StethoscopeIcon className="size-4 text-brand-600" />
                   {appointment.doctor_title} {appointment.doctor_name}
                 </dd>
                 <dd className="text-xs text-slate-500">{appointment.specialty}</dd>
@@ -118,7 +118,7 @@ export default async function AppointmentPage({
                   Muda
                 </dt>
                 <dd className="mt-1 flex items-center gap-1.5 font-semibold text-slate-900">
-                  <ClockIcon className="size-4 text-emerald-600" />
+                  <ClockIcon className="size-4 text-brand-600" />
                   {formatDateLong(appointment.queue_date)} · {time}
                 </dd>
               </div>
@@ -127,7 +127,7 @@ export default async function AppointmentPage({
                   Mahali
                 </dt>
                 <dd className="mt-1 flex items-center gap-1.5 font-semibold text-slate-900">
-                  <MapPinIcon className="size-4 text-emerald-600" />
+                  <MapPinIcon className="size-4 text-brand-600" />
                   {appointment.department_name} · Chumba {appointment.room}
                 </dd>
               </div>
@@ -154,20 +154,20 @@ export default async function AppointmentPage({
 
         {/* Live position */}
         {position && (
-          <section className="mt-6 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-5 py-4 sm:px-7">
+          <section className="mt-6 rounded-2xl border border-brand-200 bg-brand-50/70 px-5 py-4 sm:px-7">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="text-sm font-semibold text-emerald-900">
+                <p className="text-sm font-semibold text-brand-900">
                   {position.ahead === 0
                     ? "Wewe uko mbele kabisa kwenye foleni."
                     : `Wagonjwa ${position.ahead} wako mbele yako.`}
                 </p>
-                <p className="mt-0.5 text-sm text-emerald-800/80">
+                <p className="mt-0.5 text-sm text-brand-800/80">
                   Nafasi {position.position} kwenye foleni ya {appointment.doctor_title}{" "}
                   {appointment.doctor_name} leo.
                 </p>
               </div>
-              <span className="rounded-xl bg-white px-4 py-2 text-2xl font-extrabold tracking-tight text-emerald-700 shadow-sm">
+              <span className="rounded-xl bg-white px-4 py-2 text-2xl font-extrabold tracking-tight text-brand-700 shadow-sm">
                 #{position.position}
               </span>
             </div>
@@ -189,7 +189,7 @@ export default async function AppointmentPage({
                     {index > 0 && (
                       <span
                         className={`absolute right-1/2 top-4 hidden h-0.5 w-full sm:block ${
-                          index <= currentStep ? "bg-emerald-500" : "bg-slate-200"
+                          index <= currentStep ? "bg-brand-500" : "bg-slate-200"
                         }`}
                         aria-hidden="true"
                       />
@@ -198,9 +198,9 @@ export default async function AppointmentPage({
                       <span
                         className={`grid size-8 place-items-center rounded-full text-xs font-bold ${
                           done
-                            ? "bg-emerald-600 text-white"
+                            ? "bg-brand-600 text-white"
                             : current
-                              ? "bg-white text-emerald-700 ring-2 ring-emerald-600"
+                              ? "bg-white text-brand-700 ring-2 ring-brand-600"
                               : "bg-slate-100 text-slate-400"
                         }`}
                       >

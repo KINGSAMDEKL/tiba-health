@@ -16,7 +16,7 @@ export function TrackForm({ compact = false }: { compact?: boolean }) {
         const value = reference.trim().toUpperCase();
         if (value) router.push(`/appointments/${encodeURIComponent(value)}`);
       }}
-      className={`flex items-center overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/20 ${
+      className={`flex items-center overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/20 ${
         compact ? "h-10" : "h-12 w-full"
       }`}
       role="search"

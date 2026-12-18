@@ -142,9 +142,9 @@ export function BookingWizard({
               key={title}
               className={`flex items-center gap-2.5 border-b-2 px-3 py-4 sm:px-5 ${
                 isCurrent
-                  ? "border-emerald-600"
+                  ? "border-brand-600"
                   : isDone
-                    ? "border-emerald-200"
+                    ? "border-brand-200"
                     : "border-transparent"
               }`}
               aria-current={isCurrent ? "step" : undefined}
@@ -152,9 +152,9 @@ export function BookingWizard({
               <span
                 className={`grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold ${
                   isDone
-                    ? "bg-emerald-600 text-white"
+                    ? "bg-brand-600 text-white"
                     : isCurrent
-                      ? "bg-emerald-50 text-emerald-700 ring-2 ring-emerald-600"
+                      ? "bg-brand-50 text-brand-700 ring-2 ring-brand-600"
                       : "bg-slate-100 text-slate-500"
                 }`}
               >
@@ -198,13 +198,13 @@ export function BookingWizard({
                     }}
                     className={`rounded-xl border p-4 text-left transition ${
                       selected
-                        ? "border-emerald-600 bg-emerald-50/60 ring-2 ring-emerald-600/20"
-                        : "border-slate-200 bg-white hover:border-emerald-300"
+                        ? "border-brand-600 bg-brand-50/60 ring-2 ring-brand-600/20"
+                        : "border-slate-200 bg-white hover:border-brand-300"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-slate-900">{department.name}</span>
-                      {selected && <CheckIcon className="size-4 shrink-0 text-emerald-600" />}
+                      {selected && <CheckIcon className="size-4 shrink-0 text-brand-600" />}
                     </div>
                     <p className="mt-1 text-sm text-slate-600">{department.description}</p>
                     <p className="mt-2 text-xs font-medium text-slate-400">
@@ -242,8 +242,8 @@ export function BookingWizard({
                     }}
                     className={`flex items-start gap-3 rounded-xl border p-4 text-left transition ${
                       selected
-                        ? "border-emerald-600 bg-emerald-50/60 ring-2 ring-emerald-600/20"
-                        : "border-slate-200 bg-white hover:border-emerald-300"
+                        ? "border-brand-600 bg-brand-50/60 ring-2 ring-brand-600/20"
+                        : "border-slate-200 bg-white hover:border-brand-300"
                     }`}
                   >
                     <span className="grid size-10 shrink-0 place-items-center rounded-full bg-slate-100 text-xs font-bold text-slate-700">
@@ -257,12 +257,12 @@ export function BookingWizard({
                       <span className="block font-bold text-slate-900">
                         {doctor.title} {doctor.name}
                       </span>
-                      <span className="block text-sm text-emerald-700">{doctor.specialty}</span>
+                      <span className="block text-sm text-brand-700">{doctor.specialty}</span>
                       <span className="mt-1 block text-xs text-slate-500">
                         Chumba {doctor.room}
                       </span>
                     </span>
-                    {selected && <CheckIcon className="size-4 shrink-0 text-emerald-600" />}
+                    {selected && <CheckIcon className="size-4 shrink-0 text-brand-600" />}
                   </button>
                 );
               })}
@@ -301,20 +301,20 @@ export function BookingWizard({
                     }}
                     className={`flex min-w-[72px] flex-col items-center rounded-xl border px-3 py-2.5 transition ${
                       selected
-                        ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
-                        : "border-slate-200 bg-white text-slate-700 hover:border-emerald-300"
+                        ? "border-brand-600 bg-brand-600 text-white shadow-sm"
+                        : "border-slate-200 bg-white text-slate-700 hover:border-brand-300"
                     }`}
                   >
                     <span
                       className={`text-[11px] font-semibold uppercase ${
-                        selected ? "text-emerald-100" : "text-slate-400"
+                        selected ? "text-brand-100" : "text-slate-400"
                       }`}
                     >
                       {chip.isToday ? "Leo" : chip.weekday}
                     </span>
                     <span className="text-lg font-bold leading-tight">{chip.day}</span>
                     <span
-                      className={`text-[11px] ${selected ? "text-emerald-100" : "text-slate-400"}`}
+                      className={`text-[11px] ${selected ? "text-brand-100" : "text-slate-400"}`}
                     >
                       {chip.month}
                     </span>
@@ -361,9 +361,9 @@ export function BookingWizard({
                         title={slot.available ? undefined : "Imechukuliwa au imepita"}
                         className={`rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${
                           selected
-                            ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
+                            ? "border-brand-600 bg-brand-600 text-white shadow-sm"
                             : slot.available
-                              ? "border-slate-200 bg-white text-slate-700 hover:border-emerald-300"
+                              ? "border-slate-200 bg-white text-slate-700 hover:border-brand-300"
                               : "cursor-not-allowed border-slate-100 bg-slate-50 text-slate-300 line-through"
                         }`}
                       >
@@ -433,23 +433,23 @@ export function BookingWizard({
                 </div>
               </div>
 
-              <aside className="h-fit rounded-xl border border-emerald-100 bg-emerald-50/60 p-4 text-sm">
-                <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-800">
+              <aside className="h-fit rounded-xl border border-brand-100 bg-brand-50/60 p-4 text-sm">
+                <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-brand-800">
                   <TicketIcon className="size-4" /> Muhtasari
                 </p>
                 <dl className="mt-3 space-y-2.5">
                   <div>
-                    <dt className="text-xs text-emerald-900/60">Idara</dt>
+                    <dt className="text-xs text-brand-900/60">Idara</dt>
                     <dd className="font-semibold text-slate-900">{selectedIdara?.name}</dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-emerald-900/60">Daktari</dt>
+                    <dt className="text-xs text-brand-900/60">Daktari</dt>
                     <dd className="font-semibold text-slate-900">
                       {selectedDoctor?.title} {selectedDoctor?.name}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-emerald-900/60">Tarehe</dt>
+                    <dt className="text-xs text-brand-900/60">Tarehe</dt>
                     <dd className="font-semibold text-slate-900">
                       {date
                         ? dateChip(date).weekday +
@@ -461,11 +461,11 @@ export function BookingWizard({
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-emerald-900/60">Muda</dt>
+                    <dt className="text-xs text-brand-900/60">Muda</dt>
                     <dd className="font-semibold text-slate-900">{time || "—"}</dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-emerald-900/60">Chumba</dt>
+                    <dt className="text-xs text-brand-900/60">Chumba</dt>
                     <dd className="font-semibold text-slate-900">{selectedDoctor?.room}</dd>
                   </div>
                 </dl>

@@ -42,13 +42,13 @@ export default async function AdminQueuePage({ searchParams }: QueuePageProps) {
 
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand-700">
             Mapokezi
           </p>
           <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold tracking-tight text-slate-900">
             Live queue
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
-              <span className="live-dot size-1.5 rounded-full bg-emerald-500" />
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700 ring-1 ring-inset ring-brand-600/20">
+              <span className="live-dot size-1.5 rounded-full bg-brand-500" />
               Inasasisha
             </span>
           </h1>
@@ -87,10 +87,10 @@ export default async function AdminQueuePage({ searchParams }: QueuePageProps) {
 
       {/* Call next */}
       <section className="relative mt-6 overflow-hidden rounded-2xl bg-slate-900 p-5 sm:p-6">
-        <div className="pointer-events-none absolute -right-16 -top-20 size-56 rounded-full bg-emerald-500/25 blur-3xl" />
+        <div className="pointer-events-none absolute -right-16 -top-20 size-56 rounded-full bg-brand-500/25 blur-3xl" />
         <div className="relative flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-emerald-400">
+            <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-brand-400">
               <RefreshIcon className="size-3.5" />
               Inajisasisha kila sekunde 15
             </p>
@@ -108,7 +108,7 @@ export default async function AdminQueuePage({ searchParams }: QueuePageProps) {
           <form action={callNextAction}>
             {doctorId && <input type="hidden" name="doctorId" value={doctorId} />}
             <SubmitButton
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-3 text-sm font-bold text-slate-950 shadow-sm transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-xl bg-brand-500 px-5 py-3 text-sm font-bold text-slate-950 shadow-sm transition hover:bg-brand-400 disabled:cursor-not-allowed disabled:opacity-50"
               pendingText="Calling..."
             >
               <ActivityIcon className="size-4" />

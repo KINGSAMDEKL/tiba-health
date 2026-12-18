@@ -60,18 +60,18 @@ export default async function HomePage() {
       <main className="flex-1">
         {/* Hero */}
         <section className="relative overflow-hidden">
-          <div className="pointer-events-none absolute -top-32 right-[-10%] size-[480px] rounded-full bg-emerald-200/40 blur-3xl" />
+          <div className="pointer-events-none absolute -top-32 right-[-10%] size-[480px] rounded-full bg-brand-200/40 blur-3xl" />
           <div className="pointer-events-none absolute left-[-12%] top-44 size-[380px] rounded-full bg-teal-100/70 blur-3xl" />
 
           <div className="relative mx-auto grid w-full max-w-6xl items-center gap-14 px-4 pb-20 pt-14 sm:px-6 lg:grid-cols-[1.05fr_0.95fr] lg:pt-20">
             <div>
-              <span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
-                <span className="live-dot size-1.5 rounded-full bg-emerald-500" />
+              <span className="inline-flex items-center gap-2 rounded-full border border-brand-200 bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-800">
+                <span className="live-dot size-1.5 rounded-full bg-brand-500" />
                 Kliniki ya wagonjwa wa nje · Dar es Salaam
               </span>
               <h1 className="mt-6 text-4xl font-extrabold tracking-tight text-slate-900 sm:text-5xl sm:leading-[1.08]">
                 Epuka foleni. Weka miadi ya daktari{" "}
-                <span className="text-emerald-600">kwa chini ya dakika moja.</span>
+                <span className="text-brand-600">kwa chini ya dakika moja.</span>
               </h1>
               <p className="mt-5 max-w-xl text-base leading-relaxed text-slate-600 sm:text-lg">
                 Chagua idara, mchague mtaalamu na hifadhi nafasi ya uchunguzi. Utapata kumbukumbu ya
@@ -89,7 +89,7 @@ export default async function HomePage() {
               <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-slate-600">
                 {["Bila malipo", "Hakuna akaunti", "Kumbukumbu ya papo hapo"].map((item) => (
                   <li key={item} className="inline-flex items-center gap-1.5">
-                    <CheckIcon className="size-4 text-emerald-600" />
+                    <CheckIcon className="size-4 text-brand-600" />
                     {item}
                   </li>
                 ))}
@@ -98,14 +98,14 @@ export default async function HomePage() {
 
             {/* Live queue preview card */}
             <div className="relative">
-              <div className="absolute -inset-3 rounded-[2rem] bg-gradient-to-br from-emerald-200/50 via-transparent to-teal-200/50 blur-xl" />
+              <div className="absolute -inset-3 rounded-[2rem] bg-gradient-to-br from-brand-200/50 via-transparent to-teal-200/50 blur-xl" />
               <div className={`${card} relative overflow-hidden p-6 sm:p-7`}>
                 <div className="flex items-center justify-between">
                   <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
                     Foleni · leo
                   </p>
-                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
-                    <span className="live-dot size-2 rounded-full bg-emerald-500" />
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-brand-700">
+                    <span className="live-dot size-2 rounded-full bg-brand-500" />
                     Moja kwa moja
                   </span>
                 </div>
@@ -132,11 +132,11 @@ export default async function HomePage() {
                       </p>
                       <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
                         <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-slate-700">
-                          <ClockIcon className="size-4 text-emerald-600" />
+                          <ClockIcon className="size-4 text-brand-600" />
                           {featured.scheduled_at.slice(11, 16)}
                         </div>
                         <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-slate-700">
-                          <MapPinIcon className="size-4 text-emerald-600" />
+                          <MapPinIcon className="size-4 text-brand-600" />
                           Chumba {featured.room}
                         </div>
                       </div>
@@ -144,7 +144,7 @@ export default async function HomePage() {
                   </>
                 ) : (
                   <div className="mt-8 rounded-xl bg-slate-50 p-6 text-center">
-                    <TicketIcon className="mx-auto size-8 text-emerald-600" />
+                    <TicketIcon className="mx-auto size-8 text-brand-600" />
                     <p className="mt-3 font-semibold text-slate-900">Hakuna miadi leo bado</p>
                     <p className="mt-1 text-sm text-slate-500">
                       Weka nafasi ya kwanza nayo itaonekana hapa.
@@ -152,9 +152,9 @@ export default async function HomePage() {
                   </div>
                 )}
 
-                <div className="mt-5 flex items-center justify-between rounded-xl bg-emerald-50 px-4 py-3 text-sm">
-                  <span className="font-medium text-emerald-900">Wanaosubiri sasa</span>
-                  <span className="font-bold text-emerald-700">{waitingCount} wagonjwa</span>
+                <div className="mt-5 flex items-center justify-between rounded-xl bg-brand-50 px-4 py-3 text-sm">
+                  <span className="font-medium text-brand-900">Wanaosubiri sasa</span>
+                  <span className="font-bold text-brand-700">{waitingCount} wagonjwa</span>
                 </div>
               </div>
             </div>
@@ -171,7 +171,7 @@ export default async function HomePage() {
               { icon: ClockIcon, value: SLOT_TIMES.length, label: "Nafasi za uchunguzi kwa daktari" },
             ].map((item) => (
               <div key={item.label} className="flex items-center gap-4 py-7 pl-1 sm:pl-4">
-                <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700">
+                <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700">
                   <item.icon className="size-5" />
                 </span>
                 <div>
@@ -200,7 +200,7 @@ export default async function HomePage() {
               <Link
                 key={department.id}
                 href={`/book?dept=${department.slug}`}
-                className={`${card} group flex flex-col p-6 transition hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-md`}
+                className={`${card} group flex flex-col p-6 transition hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-md`}
               >
                 <span
                   className={`grid size-11 place-items-center rounded-xl text-base font-bold ${
@@ -218,7 +218,7 @@ export default async function HomePage() {
                     {department.doctor_count}{" "}
                     {department.doctor_count === 1 ? "daktari" : "madaktari"}
                   </span>
-                  <span className="inline-flex items-center gap-1 text-sm font-semibold text-emerald-700">
+                  <span className="inline-flex items-center gap-1 text-sm font-semibold text-brand-700">
                     Weka miadi
                     <ArrowRightIcon className="size-4 transition group-hover:translate-x-0.5" />
                   </span>
@@ -256,7 +256,7 @@ export default async function HomePage() {
                 },
               ].map((item) => (
                 <div key={item.step} className="relative">
-                  <span className="text-sm font-bold tracking-widest text-emerald-600">
+                  <span className="text-sm font-bold tracking-widest text-brand-600">
                     {item.step}
                   </span>
                   <h3 className="mt-3 text-xl font-bold text-slate-900">{item.title}</h3>
@@ -294,7 +294,7 @@ export default async function HomePage() {
                   <h3 className="font-bold text-slate-900">
                     {doctor.title} {doctor.name}
                   </h3>
-                  <p className="text-sm text-emerald-700">{doctor.specialty}</p>
+                  <p className="text-sm text-brand-700">{doctor.specialty}</p>
                   <p className="mt-1.5 text-sm text-slate-500">
                     {doctor.department_name} · Chumba {doctor.room}
                   </p>
@@ -307,10 +307,10 @@ export default async function HomePage() {
         {/* Track CTA */}
         <section id="track" className="mx-auto w-full max-w-6xl px-4 pb-20 sm:px-6">
           <div className="relative overflow-hidden rounded-3xl bg-slate-900 px-6 py-12 sm:px-12">
-            <div className="pointer-events-none absolute -right-24 -top-24 size-72 rounded-full bg-emerald-500/20 blur-3xl" />
+            <div className="pointer-events-none absolute -right-24 -top-24 size-72 rounded-full bg-brand-500/20 blur-3xl" />
             <div className="relative grid items-center gap-8 md:grid-cols-2">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-400">
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-400">
                   Umeshajiwekea miadi?
                 </p>
                 <h2 className="mt-3 text-2xl font-bold tracking-tight text-white sm:text-3xl">
@@ -324,7 +324,7 @@ export default async function HomePage() {
               <div className="rounded-2xl bg-white/10 p-4 backdrop-blur">
                 <TrackForm />
                 <p className="mt-3 text-xs text-slate-300">
-                  Mfano: <span className="font-mono text-emerald-300">TB-XXXXXX</span>
+                  Mfano: <span className="font-mono text-brand-300">TB-XXXXXX</span>
                 </p>
               </div>
             </div>

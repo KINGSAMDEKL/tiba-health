@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
+import { CLINIC } from "@/lib/constants";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "Tiba Health — Weka miadi, epuka foleni",
-    template: "%s · Tiba Health",
+    default: `${CLINIC.name} — ${CLINIC.tagline}`,
+    template: `%s · ${CLINIC.name}`,
   },
-  description:
-    "Tiba Health ni kliniki ya wagonjwa wa nje jijini Dar es Salaam. Weka miadi mtandaoni, pata kumbukumbu ya papo hapo na ufuatilie nafasi yako kwenye foleni.",
+  description: CLINIC.description,
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

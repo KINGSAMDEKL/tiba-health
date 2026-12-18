@@ -142,14 +142,15 @@ Note: Swahili naming was deliberately introduced in the data layer for some func
 |---|---|---|
 | Admin / reception / doctor credentials | `.env` (`ADMIN_*`, `RECEPTION_*`, `DOCTOR_*`) | Edit then `npm run db:reset` + restart (seed-only) |
 | Password without wiping data | `data/tiba.db` via node script | See script below |
-| Clinic name / branding | `src/app/layout.tsx`, `SiteHeader.tsx`, `SiteFooter.tsx`, ticket page, `lib/constants.ts` (`CLINIC_NAME`) | Global replace `Tiba Health` / `Tiba.` (Ctrl+Shift+H) |
-| Logo / colours | `src/components/icons.tsx`, `src/lib/ui.ts`, `globals.css` | Replace `emerald-` with another Tailwind family |
+| Clinic name / branding / contact info | `src/lib/constants.ts` → `CLINIC` object (`name`, `shortName`, `tagline`, `description`, `about`, `phone`, `addressLine1/2`, `hours`) | One edit updates header, footer, metadata, ticket, admin shell and SMS/WhatsApp templates |
+| Accent colour / theme | `src/app/globals.css` → `--brand-50 … --brand-900` CSS variables | Change the 10 hex values; every `brand-*` utility and `::selection`/pulse-ring follow. Status/success colours stay `emerald-*` on purpose |
+| Logo icon | `src/components/icons.tsx` (`PulseIcon`) | SVG component reused across header/footer/login/admin |
 | Slot times (global) | `src/lib/constants.ts` → `SLOT_TIMES` | Add/remove `"HH:mm"`; per-doctor schedules are filtered against this list, so check the schedule matrix too |
 | Per-doctor weekly schedule | **Admin UI** `/admin/doctors` → "Ratiba ya wiki" | No code needed; stored in `doctor_schedules` |
 | Default schedule for new doctors | `src/lib/constants.ts` → `DEFAULT_SCHEDULE_SLOTS` | Mon–Sat all slots by default |
-| Booking window (days ahead) | `lib/constants.ts` → `BOOKING_WINDOW_DAYS` (14) | Existing appointments unaffected |
+| Booking window (days ahead) | `src/lib/constants.ts` → `CLINIC.bookingWindowDays` (14) | Existing appointments unaffected |
 | Closed day (currently Sunday) | `lib/dates.ts` → `isClinicClosed()` | `weekdayOf(date) === 0` |
-| Timezone | `lib/constants.ts` → `CLINIC_TIME_ZONE` | All "today/now" goes through `lib/dates.ts` |
+| Timezone | `src/lib/constants.ts` → `CLINIC.timeZone` | All "today/now" goes through `lib/dates.ts` |
 | Reference format/prefix | `lib/reference.ts` | Alphabet excludes 0/O/1/I; returns `TB-XXXXXX` |
 | Status labels / pill colours / buttons | `lib/constants.ts` → `STATUS_META`, `TRANSITION_LABELS`, `ACTIVE_STATUSES` | Single source of truth |
 | Which transitions are legal | `lib/constants.ts` → `ALLOWED_TRANSITIONS` | Enforced server-side in repository |

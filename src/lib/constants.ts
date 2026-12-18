@@ -1,9 +1,26 @@
 // Single source of truth for domain constants: clinic configuration,
 // appointment statuses and the state machine that governs status changes.
 
-export const CLINIC_NAME = "Tiba Health";
-export const CLINIC_TIME_ZONE = "Africa/Dar_es_Salaam";
-export const BOOKING_WINDOW_DAYS = 14;
+// Brand and clinic profile: edit CLINIC to rename or rebrand the app.
+// The accent colour lives in src/app/globals.css (--brand-* design tokens).
+const NAME = "Tiba Health";
+
+export const CLINIC = {
+  name: NAME,
+  shortName: "Tiba",
+  tagline: "Weka miadi, epuka foleni",
+  description: `${NAME} ni kliniki ya wagonjwa wa nje jijini Dar es Salaam. Weka miadi mtandaoni, pata kumbukumbu ya papo hapo na ufuatilie nafasi yako kwenye foleni.`,
+  about: `${NAME} ni kliniki ya kisasa ya wagonjwa wa nje jijini Dar es Salaam. Weka miadi mtandaoni, epuka foleni ya karatasi na ufuatilie hali ya miadi yako moja kwa moja.`,
+  phone: "+255 700 000 000",
+  addressLine1: "Plot 42, Ali Hassan Mwinyi Rd",
+  addressLine2: "Dar es Salaam, Tanzania",
+  hours: "Jumatatu - Jumamosi · 08:00 - 17:00",
+  timeZone: "Africa/Dar_es_Salaam",
+  bookingWindowDays: 14,
+} as const;
+
+export const CLINIC_TIME_ZONE = CLINIC.timeZone;
+export const BOOKING_WINDOW_DAYS = CLINIC.bookingWindowDays;
 
 // Consultation slots per day (clinic local time). Lunch break is 12:00 - 14:00.
 export const SLOT_TIMES = [

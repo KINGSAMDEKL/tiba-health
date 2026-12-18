@@ -77,7 +77,7 @@ export default async function AdminAppointmentsPage({ searchParams }: Appointmen
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand-700">
             Dhibiti
           </p>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Miadi</h1>

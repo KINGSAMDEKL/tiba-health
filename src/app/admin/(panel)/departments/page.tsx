@@ -33,7 +33,7 @@ export default async function AdminIdarasPage({ searchParams }: IdarasPageProps)
   return (
     <div>
       <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700">
+        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand-700">
           Muundo wa kliniki
         </p>
         <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Idaras</h1>
@@ -57,7 +57,7 @@ export default async function AdminIdarasPage({ searchParams }: IdarasPageProps)
       {/* Add department */}
       <section className={`${card} mt-6 p-5`}>
         <h2 className="flex items-center gap-2 font-bold text-slate-900">
-          <PlusIcon className="size-4 text-emerald-600" />
+          <PlusIcon className="size-4 text-brand-600" />
           Ongeza idara
         </h2>
         <form action={createIdaraAction} className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[220px_1fr_auto]">
@@ -137,7 +137,7 @@ export default async function AdminIdarasPage({ searchParams }: IdarasPageProps)
             </div>
 
             <details className="mt-3">
-              <summary className="cursor-pointer text-xs font-semibold text-emerald-700 hover:underline">
+              <summary className="cursor-pointer text-xs font-semibold text-brand-700 hover:underline">
                 Hariri taarifa
               </summary>
               <form

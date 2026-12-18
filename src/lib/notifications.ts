@@ -1,7 +1,7 @@
 // Pure helpers for SMS / WhatsApp notifications: message templates (Kiswahili),
 // phone-number normalisation and the statuses shown in the admin outbox.
 
-import { CLINIC_NAME, type AppointmentStatus } from "./constants";
+import { CLINIC, type AppointmentStatus } from "./constants";
 import { formatDateLong } from "./dates";
 
 export const NOTIFICATION_CHANNELS = ["sms", "whatsapp"] as const;
@@ -42,17 +42,17 @@ export function buildStatusMessage(status: AppointmentStatus, ctx: NotificationC
 
   switch (status) {
     case "booked":
-      return `${CLINIC_NAME}: Habari ${ctx.patientName}, miadi yako imewekwa ${formatDateLong(ctx.date)} saa ${ctx.time} na ${ctx.doctor}, chumba ${ctx.room}. Foleni ${queue}. Kumbukumbu: ${ctx.reference}.`;
+      return `${CLINIC.name}: Habari ${ctx.patientName}, miadi yako imewekwa ${formatDateLong(ctx.date)} saa ${ctx.time} na ${ctx.doctor}, chumba ${ctx.room}. Foleni ${queue}. Kumbukumbu: ${ctx.reference}.`;
     case "checked_in":
-      return `${CLINIC_NAME}: Habari ${ctx.patientName}, umesajiliwa. Foleni yako ni ${queue}. Tafadhali subiri ukiitwa. Kumbukumbu: ${ctx.reference}.`;
+      return `${CLINIC.name}: Habari ${ctx.patientName}, umesajiliwa. Foleni yako ni ${queue}. Tafadhali subiri ukiitwa. Kumbukumbu: ${ctx.reference}.`;
     case "in_consultation":
-      return `${CLINIC_NAME}: Habari ${ctx.patientName}, ni zamu yako sasa. Ingia chumba ${ctx.room} kwa ${ctx.doctor}. Foleni ${queue}.`;
+      return `${CLINIC.name}: Habari ${ctx.patientName}, ni zamu yako sasa. Ingia chumba ${ctx.room} kwa ${ctx.doctor}. Foleni ${queue}.`;
     case "completed":
-      return `${CLINIC_NAME}: Habari ${ctx.patientName}, uchunguzi wako umekamilika. Asante kwa kutumia ${CLINIC_NAME}. Kumbukumbu: ${ctx.reference}.`;
+      return `${CLINIC.name}: Habari ${ctx.patientName}, uchunguzi wako umekamilika. Asante kwa kutumia ${CLINIC.name}. Kumbukumbu: ${ctx.reference}.`;
     case "cancelled":
-      return `${CLINIC_NAME}: Habari ${ctx.patientName}, miadi yako ya ${formatDateLong(ctx.date)} saa ${ctx.time} (${ctx.reference}) imeghairiwa. Unaweza kuweka miadi mpya kwenye tovuti.`;
+      return `${CLINIC.name}: Habari ${ctx.patientName}, miadi yako ya ${formatDateLong(ctx.date)} saa ${ctx.time} (${ctx.reference}) imeghairiwa. Unaweza kuweka miadi mpya kwenye tovuti.`;
     case "no_show":
-      return `${CLINIC_NAME}: Habari ${ctx.patientName}, hatukukuona kwa miadi yako ya ${formatDateLong(ctx.date)} saa ${ctx.time} (${ctx.reference}). Tafadhali wasiliana na kliniki kuweka upya.`;
+      return `${CLINIC.name}: Habari ${ctx.patientName}, hatukukuona kwa miadi yako ya ${formatDateLong(ctx.date)} saa ${ctx.time} (${ctx.reference}). Tafadhali wasiliana na kliniki kuweka upya.`;
   }
 }
 

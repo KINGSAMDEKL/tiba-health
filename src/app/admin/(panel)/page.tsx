@@ -73,7 +73,7 @@ export default async function AdminDashboardPage() {
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand-700">
             Muhtasari
           </p>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
@@ -90,7 +90,7 @@ export default async function AdminDashboardPage() {
           </Link>
           <Link
             href="/admin/queue"
-            className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700"
+            className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700"
           >
             Fungua foleni
             <ArrowRightIcon className="size-4" />
@@ -126,7 +126,7 @@ export default async function AdminDashboardPage() {
             </div>
             <Link
               href="/admin/appointments"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:underline"
             >
               Miadi yote
               <ArrowRightIcon className="size-3.5" />
@@ -183,7 +183,7 @@ export default async function AdminDashboardPage() {
                     </div>
                     <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100">
                       <div
-                        className="h-full rounded-full bg-emerald-500"
+                        className="h-full rounded-full bg-brand-500"
                         style={{ width: `${Math.max(6, Math.round((item.count / maxCount) * 100))}%` }}
                       />
                     </div>
@@ -201,7 +201,7 @@ export default async function AdminDashboardPage() {
               </p>
               <p className="text-xs text-slate-500">yamewekwa na kuthibitishwa</p>
             </div>
-            <CalendarIcon className="size-10 text-emerald-200" />
+            <CalendarIcon className="size-10 text-brand-200" />
           </section>
         </div>
       </div>
