@@ -205,8 +205,8 @@ mapped, same TEXT UTC timestamps so application code needs no second code path).
   `poweredByHeader: false`; admin pages and `/api/admin/*` send `Cache-Control: no-store`.
 - **Production seed safety**: no default passwords in production — `seedDatabase` refuses to create
   the manager unless `ADMIN_PASSWORD` is set; `ensureDemoStaff` skips the reception/doctor demo
-  accounts unless `RECEPTION_PASSWORD`/`DOCTOR_PASSWORD` are configured. Demo login hints on
-  `/admin/login` are shown in development only, or in production when `SHOW_DEMO_CREDENTIALS=true`.
+  accounts unless `RECEPTION_PASSWORD`/`DOCTOR_PASSWORD` are configured. `/admin/login` does not
+  display any credentials.
 - **Privacy on public pages**: the landing queue preview shows `First L.` instead of the full
   patient name; the ticket page (reachable by reference alone) masks the phone number
   (`+25571 ••• 222`); full patient details require an authenticated admin session.

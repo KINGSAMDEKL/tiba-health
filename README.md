@@ -131,7 +131,6 @@ npm run dev        # http://localhost:3000
 | `ADMIN_PASSWORD` | `Tiba@2026` (dev only) | Seeded manager password (hashed with scrypt) — **required in production**, no default is seeded there |
 | `RECEPTION_NAME` / `RECEPTION_EMAIL` / `RECEPTION_PASSWORD` | `Zawadi Mrema` / `mapokezi@tiba.health` / `Mapokezi@2026` (dev only) | Seeded reception account — in production only created when `RECEPTION_PASSWORD` is set |
 | `DOCTOR_NAME` / `DOCTOR_EMAIL` / `DOCTOR_PASSWORD` | `Amina Hassan` / `daktari@tiba.health` / `Daktari@2026` (dev only) | Seeded doctor account (linked to the first doctor) — in production only created when `DOCTOR_PASSWORD` is set |
-| `SHOW_DEMO_CREDENTIALS` | off in production, on in dev | Set `true` to show the demo login hints box on `/admin/login` in production |
 | `NOTIFY_CHANNEL` | `whatsapp` | Notification channel: `whatsapp` or `sms` |
 | `WHATSAPP_ACCESS_TOKEN` | — | Meta WhatsApp Cloud API token (optional) |
 | `WHATSAPP_PHONE_NUMBER_ID` | — | Meta WhatsApp Cloud API phone number ID (optional) |
@@ -235,7 +234,7 @@ Important parameters live in exactly one place each:
 - **HTTP headers** (`next.config.ts`): Content-Security-Policy, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, HSTS in production, `X-Powered-By` disabled; admin pages and exports are `Cache-Control: no-store`.
 - **CSV export**: requires a session with `appointments:manage`, doctor-scoped, validates the `date` parameter, UTF-8 BOM, RFC 4180 quoting and formula-injection protection (`= + - @` cells prefixed with `'`), `nosniff`.
 - **Privacy**: public landing preview abbreviates the patient name (`Zainab M.`); the public ticket page masks the phone number; patient data is only shown in full inside the authenticated admin panel.
-- **Production defaults**: no default staff passwords in production (`ADMIN_PASSWORD` required, demo reception/doctor accounts only when their passwords are set); demo login hints are hidden in production unless `SHOW_DEMO_CREDENTIALS=true`.
+- **Production defaults**: no default staff passwords in production (`ADMIN_PASSWORD` required, demo reception/doctor accounts only when their passwords are set); `/admin/login` never displays credentials.
 - **Secrets**: `.env` is git-ignored and excluded from Docker builds (`.dockerignore`); gateway keys stay server-side; the Docker image runs as a non-root user.
 
 Known limits (honest): rate limits are per instance (no shared Redis store), there is no MFA/2FA, no persistent account-lockout counter, the audit log is append-only by repository convention (no hash chain/external shipping), the CSP needs `'unsafe-inline'` for Next's inline scripts, and the public ticket URL is protected only by the unguessable reference (no extra PIN).
@@ -258,8 +257,8 @@ docker run -p 3000:3000 \
 Works on any container host (Render, Railway, Fly.io, a VPS). The image runs as a non-root user.
 In production `AUTH_SECRET` and `ADMIN_PASSWORD` are required — the app refuses to issue session
 cookies without a strong `AUTH_SECRET` and refuses to seed a default manager password.
-Add `RECEPTION_PASSWORD` / `DOCTOR_PASSWORD` if you want the demo reception/doctor accounts, and
-`SHOW_DEMO_CREDENTIALS=true` to show login hints on `/admin/login` for a public showcase.
+Add `RECEPTION_PASSWORD` / `DOCTOR_PASSWORD` if you want the demo reception/doctor accounts.
+Credentials are never displayed on `/admin/login` — share them with staff out of band.
 
 ### Plain Node process
 
@@ -291,7 +290,6 @@ will not persist there. Pair it with a free serverless Postgres database from
    | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | manager login (password required in production) |
    | `RECEPTION_EMAIL` / `RECEPTION_PASSWORD` | optional demo reception account |
    | `DOCTOR_EMAIL` / `DOCTOR_PASSWORD` | optional demo doctor account |
-   | `SHOW_DEMO_CREDENTIALS` | `true` to show demo login hints on `/admin/login` |
 
    Do **not** set `DATABASE_PATH` or `DATABASE_READ_URL`; `DB_POOL_MAX` defaults to `1` on Vercel.
 5. **Deploy** and open `https://<project>.vercel.app` once: the first request creates the Postgres
@@ -335,7 +333,7 @@ The same queries run on SQLite locally and Postgres in production.
   insert → sent → join. (First real Neon deploy should still be checked via `/api/health`.)
 - Security smoke-tested in production mode: CSP/HSTS/X-Frame-Options/nosniff/Referrer-Policy/
   Permissions-Policy/COOP headers present, `X-Powered-By` absent, `/admin` → 307 when logged out,
-  admin pages `Cache-Control: no-store`, demo login hints hidden in production, CSV export
+  admin pages `Cache-Control: no-store`, no credentials shown on `/admin/login`, CSV export
   401 without a session / 400 on malformed `date`, public ticket masks the phone and the landing
   preview abbreviates patient names.
 

@@ -204,7 +204,7 @@ RECEPTION_NAME=...  RECEPTION_EMAIL=...  RECEPTION_PASSWORD=...
 DOCTOR_NAME=...     DOCTOR_EMAIL=...     DOCTOR_PASSWORD=...
 ```
 
-→ `npm run db:reset` → start again. Also update the demo box in `admin/login/page.tsx` and `defaultValue` in `LoginForm.tsx`.
+→ `npm run db:reset` → start again. The login page shows no credentials; share them out of band.
 
 **Password change without losing data** (fallback, stop server first — skips the policy/flag logic):
 
@@ -354,7 +354,7 @@ Connection (`server/db/connection.ts`): lazy promise cached on `globalThis.__tib
 | User enumeration | Generic "barua pepe au neno la siri si sahihi" error; scrypt always runs (dummy hash for unknown emails) |
 | Brute force / spam | In-memory fixed-window limiter (`lib/rate-limit.ts`): login 5/15 min per IP+email + 30/15 min per IP, password change 5/15 min per account, booking 30/10 min per IP |
 | Secrets | `.env` git-ignored + `.dockerignore`; `AUTH_SECRET` mandatory (≥32 chars) in production — throws instead of dev fallback; gateway keys server-side only |
-| Production defaults | No default passwords in production (`ADMIN_PASSWORD` required; demo staff only if their passwords are set); demo login hints hidden in prod unless `SHOW_DEMO_CREDENTIALS=true` |
+| Production defaults | No default passwords in production (`ADMIN_PASSWORD` required; demo staff only if their passwords are set); `/admin/login` shows no credentials |
 | Privacy on public pages | Landing shows "Zainab M." instead of full name; ticket masks phone (`+25571 ••• 222`); admin pages `Cache-Control: no-store` |
 
 **Gaps I will name before they do:** rate limiter is in-memory per instance (needs Redis for global limits on serverless), no persistent account lockout, no MFA/SSO, no email-based self-service reset (manager hands over the temp password out-of-band), audit table is append-only by app convention not tamper-evident (no hash chaining), `getSession()` does a primary-DB lookup per request (auth always reads the primary, not the replica), CSP needs `'unsafe-inline'` for Next's inline scripts, public ticket relies on reference secrecy (no extra PIN), inline notification dispatch without retry backoff.
@@ -389,7 +389,7 @@ Connection (`server/db/connection.ts`): lazy promise cached on `globalThis.__tib
 ### Database / backend
 20. **Why SQLite?** Single-node clinic app, relational data, zero ops, built into Node. Limits: single writer, no horizontal scale, ephemeral on serverless — which is why there is a Postgres adapter.
 21. **How does the Postgres adapter work?** `DbDriver` interface; `PostgresDriver` wraps `pg.Pool`, rewrites `?`→`$n`, appends `RETURNING id` to inserts, normalises PG error codes to the SQLite-style messages repositories already handle, and uses a checked-out client for transactions. Repositories never change. Selected by `DATABASE_URL`.
-22. **What about serverless (Vercel)?** Ephemeral filesystem means SQLite won't persist → set `DATABASE_URL` to a serverless Postgres (Neon/Supabase) using the pooled connection string. `DB_POOL_MAX` defaults to 1 on Vercel; `AUTH_SECRET` (≥32 chars) and `ADMIN_PASSWORD` are required, demo staff accounts are seeded only if their passwords are set, and `SHOW_DEMO_CREDENTIALS=true` shows login hints. First request creates schema/seed/migrations automatically.
+22. **What about serverless (Vercel)?** Ephemeral filesystem means SQLite won't persist → set `DATABASE_URL` to a serverless Postgres (Neon/Supabase) using the pooled connection string. `DB_POOL_MAX` defaults to 1 on Vercel; `AUTH_SECRET` (≥32 chars) and `ADMIN_PASSWORD` are required, demo staff accounts are seeded only if their passwords are set. First request creates schema/seed/migrations automatically.
 23. **How do read replicas work?** `DATABASE_READ_URL` creates a second pool; `queryAllRead`/`queryOneRead` serve lists, stats, dashboard, queue and CSV; writes and read-after-write paths (booking, availability, status updates, tracking by reference) stay on the primary to avoid replication lag; no replica → same pool as primary.
 24. **Two patients book the same slot simultaneously?** Transaction serialises writers (SQLite `BEGIN IMMEDIATE`; Postgres row lock via checked-out client); unique constraint is the ultimate guard; loser gets `SlotTakenError`.
 25. **How is queue number safe?** Same transaction computes `MAX+1`; scoped per `queue_date` (known limitation: per-day not per-doctor).
@@ -451,7 +451,7 @@ Use **Situation → Action → Result → Lesson**, 60–90 s. Never be defensiv
 - Public ticket URL relies on reference secrecy (phone masked, but name/reason visible); no extra PIN.
 - Some admin notice strings are still mixed English/Swahili (e.g., "department was created", "Idara updated", "is now active").
 - Seed data is relative to the day of seeding (demo looks stale after midnight unless reset).
-- In production, demo login hints are hidden unless `SHOW_DEMO_CREDENTIALS=true`; demo staff accounts are only seeded when their passwords are configured.
+- In production, demo staff accounts are only seeded when their passwords are configured; `/admin/login` shows no credentials.
 
 ---
 
@@ -536,7 +536,7 @@ Use **Situation → Action → Result → Lesson**, 60–90 s. Never be defensiv
 | Auto-refresh polling | `src/components/AutoRefresh.tsx` |
 | Admin guard layout | `src/app/admin/(panel)/layout.tsx` |
 | Admin nav (permission-filtered) | `src/components/admin/AdminNav.tsx` |
-| Login page (demo box) | `src/app/admin/login/page.tsx` |
+| Login page | `src/app/admin/login/page.tsx` |
 | Staff accounts page | `src/app/admin/(panel)/users/page.tsx` |
 | Audit trail page | `src/app/admin/(panel)/audit/page.tsx` |
 | Change-password page + form | `src/app/admin/change-password/page.tsx`, `src/components/admin/ChangePasswordForm.tsx` |
