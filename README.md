@@ -9,6 +9,9 @@
 ![SQLite](https://img.shields.io/badge/SQLite-node%3Asqlite-003B57?logo=sqlite&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-pg-4169E1?logo=postgresql&logoColor=white)
 ![Deploy](https://img.shields.io/badge/deploy-Docker-2496ED?logo=docker&logoColor=white)
+![Vercel](https://img.shields.io/badge/deploy-Vercel%20%2B%20Neon-000000?logo=vercel&logoColor=white)
+
+**Live demo:** https://tiba-health.vercel.app — deployed free on Vercel Hobby + Neon Postgres (see [Deploy](#deploy)).
 
 Tiba Health is an outpatient clinic in Dar es Salaam. Today the queue is a paper list and phone calls.
 This project replaces both with one system: **Kiswahili-first online booking, a daily queue number, live status tracking for patients, and a real-time front-desk board for staff.** The interface uses Kiswahili (with familiar technical terms such as reference, queue and check-in kept recognisable).
@@ -52,6 +55,8 @@ Example once captured:
 Seeded from `.env` (`ADMIN_*`, `RECEPTION_*`, `DOCTOR_*`). Change them before any real deployment.
 The doctor demo account is linked to the first doctor in the database (`admin_users.doctor_id`).
 Accounts created or reset from `/admin/users` must change their temporary password on first sign-in; roles, password resets and deactivations revoke existing sessions immediately.
+
+> **Production note:** the manager account is seeded from `ADMIN_EMAIL` + `ADMIN_PASSWORD`. The demo password `Tiba@2026` is never seeded in production, and `/admin/login` shows no credentials. Add real staff from `/admin/users` after signing in.
 
 ---
 
@@ -270,36 +275,126 @@ DATABASE_PATH=/var/lib/tiba/tiba.db npm start
 
 ### Free hosting: Vercel + Neon Postgres (step by step)
 
-Vercel's free Hobby plan gives the app a public HTTPS URL; its filesystem is ephemeral, so SQLite
-will not persist there. Pair it with a free serverless Postgres database from
-[Neon](https://neon.tech) (Supabase also works):
+Live example of this exact setup: **https://tiba-health.vercel.app** (Vercel Hobby + Neon Free, deployed from `main`).
 
-1. **Create the database** — sign up at neon.tech → **New Project** → copy the **pooled**
-   connection string (its hostname contains `-pooler`), e.g.
-   `postgresql://user:pass@ep-xxx-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=require`.
-2. **Generate a session secret** — `openssl rand -hex 32` (Windows:
-   `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`).
-3. **Import the repo** — vercel.com → **Add New → Project** → `KINGSAMDEKL/tiba-health`
-   (framework auto-detected as Next.js; keep default build settings).
-4. **Add Environment Variables** (Production + Preview):
+Vercel's free Hobby plan serves the Next.js app over HTTPS; its filesystem is ephemeral, so SQLite
+will not persist there. Pair it with a free serverless Postgres database from
+[Neon](https://neon.com) (Supabase works the same way). No credit card is needed for either.
+
+#### 1. Create the Neon database
+
+1. Sign in at https://console.neon.tech with GitHub → **New Project**.
+2. Name `tiba-health`, keep the default Postgres version, choose the region nearest your users
+   (e.g. `ap-southeast-1` Singapore for East Africa, or `eu-central-1` Frankfurt) → **Create Project**.
+3. On the "Your project is ready" screen click **"Just give me the connection strings"**
+   (later: dashboard → **Connect**).
+4. Copy the **Postgres → Connection string** — the **pooled** one whose host contains `-pooler`:
+
+   ```
+   postgresql://neondb_owner:<password>@ep-xxx-pooler.<region>.aws.neon.tech/neondb?sslmode=require&channel_binding=require
+   ```
+
+   - The password is masked on screen; the copy icon copies the real value.
+   - Ignore **Auth → Base URL** and Realtime — Neon Auth is not used.
+   - Keep `channel_binding=require`: `pg` ignores it harmlessly (it may log one SSL-mode warning, not an error).
+   - The Neon CLI (`neon init` / `neon deploy`) is not needed — the app reads `DATABASE_URL`.
+
+#### 2. Generate `AUTH_SECRET`
+
+```powershell
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+# or: openssl rand -hex 32
+```
+
+#### 3. Import the repo in Vercel
+
+1. https://vercel.com/signup → **Continue with GitHub** → authorize.
+2. **Add New… → Project → Import Git Repository** → `KINGSAMDEKL/tiba-health` (branch `main`;
+   grant GitHub App access if the repo is not listed).
+3. Keep the defaults: **Root Directory `./`** (the app is at the repo root), **Framework Preset:
+   Next.js**, default build/install commands (`next build`, `npm ci`). Node.js version `24.x` or
+   newer (new projects default to `26.x`; `node:sqlite` needs Node 24+). `output: "standalone"` in
+   `next.config.ts` is harmless on Vercel.
+4. Expand **Environment Variables** and add for **Production** (Preview optional):
 
    | Variable | Value |
    | --- | --- |
-   | `DATABASE_URL` | Neon pooled connection string |
-   | `AUTH_SECRET` | the 32+ character secret (required in production) |
-   | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | manager login (password required in production) |
-   | `RECEPTION_EMAIL` / `RECEPTION_PASSWORD` | optional demo reception account |
+   | `DATABASE_URL` | Neon **pooled** connection string |
+   | `AUTH_SECRET` | the 64-character hex secret (≥32 chars required in production) |
+   | `ADMIN_EMAIL` | manager login email, e.g. `admin@yourclinic.co.tz` |
+   | `ADMIN_PASSWORD` | strong password (required in production — seeding fails without it) |
+   | `ADMIN_NAME` | optional display name |
+   | `RECEPTION_EMAIL` / `RECEPTION_PASSWORD` | optional demo reception account (or create staff later in `/admin/users`) |
    | `DOCTOR_EMAIL` / `DOCTOR_PASSWORD` | optional demo doctor account |
 
-   Do **not** set `DATABASE_PATH` or `DATABASE_READ_URL`; `DB_POOL_MAX` defaults to `1` on Vercel.
-5. **Deploy** and open `https://<project>.vercel.app` once: the first request creates the Postgres
-   schema, seeds demo data and runs migrations automatically — no manual SQL.
-6. **Verify & share** — `/api/health` should return
-   `{"status":"ok","database":"ok","dialect":"postgres"}`; share the URL.
+   Do **not** set `DATABASE_PATH` (that forces SQLite) or `DATABASE_READ_URL`; `DB_POOL_MAX`
+   defaults to `1` on Vercel. Fastest entry: click **Import .env** and paste `KEY=value` lines.
+5. Click **Deploy** (~2–4 minutes).
 
-Notes: Neon's free tier scales to zero when idle (the first request after inactivity takes about a
-second longer); without `WHATSAPP_*`/`SMS_*` keys notifications stay `queued` in demo mode.
-Netlify/Render free tiers work the same way with the same environment variables.
+#### 4. First request = schema + seed + migrations
+
+Open `https://<project>.vercel.app/api/health` **once**. That first request creates the Postgres
+schema, seeds 5 departments / 10 doctors / 15 appointments / the manager account and runs
+`migrate.ts` — no manual SQL. Expect:
+
+```json
+{"status":"ok","database":"ok","dialect":"postgres","service":"tiba-health"}
+```
+
+If the very first hit times out (Vercel cold start + Neon wake-up), refresh once. If table creation
+fails over the pooled URL, temporarily switch `DATABASE_URL` to Neon's **direct** (non-`-pooler`)
+string, open the site once, then switch back and redeploy.
+
+#### 5. Sign in, add staff, share
+
+- `/admin/login` → sign in with the exact `ADMIN_EMAIL` + `ADMIN_PASSWORD` from Vercel. Production
+  never seeds the demo password `Tiba@2026`, and the login page displays no credentials.
+- Add doctors under `/admin/doctors`, then staff accounts under `/admin/users` (a `doctor` role must
+  be linked to a doctor record). New/reset accounts get a one-time temporary password and must
+  change it on first sign-in (`/admin/change-password`).
+- Share the production URL. Optional custom domain: Project → **Settings → Domains → Add**, then add
+  the DNS records Vercel shows (apex `A` to the displayed IP, subdomain `CNAME` to the project
+  target); SSL is automatic.
+
+#### 6. Updating and troubleshooting
+
+- **Deploy changes**: commit and `git push` to `main` → Vercel rebuilds automatically. Changing an
+  env var in the dashboard requires **Deployments → latest → ⋯ → Redeploy**.
+- **CLI alternative**: `npm i -g vercel`, `vercel login`, `vercel --prod` from the `tiba/` folder.
+- **"Barua pepe au neno la siri si sahihi" right after the first deploy**: the manager row was seeded
+  with the env values present at the first request. Check the exact `ADMIN_EMAIL` / `ADMIN_PASSWORD`
+  in Vercel (eye icon); editing env vars afterwards does **not** update the existing row. Inspect and
+  reset in Neon → **SQL Editor**:
+
+  ```sql
+  SELECT id, email, role, is_active, must_change_password FROM admin_users;
+
+  -- generate a hash locally (PowerShell, inside tiba/):
+  -- node -e "const {randomBytes,scryptSync}=require('node:crypto');const p=process.argv[1];const s=randomBytes(16).toString('hex');console.log(s+':'+scryptSync(p,s,64).toString('hex'))" "NewPassword123"
+
+  UPDATE admin_users
+  SET password_hash = '<salt>:<derived-hash>',
+      is_active = 1,
+      must_change_password = 0,
+      session_version = session_version + 1
+  WHERE email = '<your-admin-email>';
+  ```
+
+- **Full re-seed (fresh demo, loses data)**: in Neon SQL Editor run
+  `DROP SCHEMA public CASCADE; CREATE SCHEMA public;`, then Vercel → **Deployments → ⋯ → Redeploy**,
+  and open `/api/health` once.
+- **Adding env vars late**: redeploy first; the seed then runs only if the database is still empty.
+
+#### Platform limits to know (Vercel Hobby + Neon Free, checked Dec 2026)
+
+| Platform | Free limits | Effect on this app |
+| --- | --- | --- |
+| **Vercel Hobby** | Personal, **non-commercial** use only; 1,000,000 function invocations; 4 CPU-hours active CPU; 360 GB-hours memory; 100 GB fast data transfer; 10 GB fast origin transfer; 4.5 MB request/response body; 250 MB function bundle; cron at most once/day; no overage (wait for the 30-day reset); no persistent disk; stateless instances; short-lived logs | Commercial clinic must use Pro ($20/seat/month) or Docker + VPS. SQLite cannot run here → Neon required. In-memory rate limiting is per instance (use Redis for global limits). No background worker/cron for notification retries. CSV export cap (5,000 rows) fits the 4.5 MB limit. Cold starts add ~0.5–2 s after idle. |
+| **Neon Free** | Per project/month: 100 CU-hours compute, 1 GB storage, 5 GB public network transfer; 10 branches; 100 projects; 20 GB account-wide storage; scale-to-zero after 5 min idle; compute suspended until next month when CU-hours/egress run out (data kept); ~6 h instant restore + 1 snapshot; no SLA | Plenty for a clinic-scale demo (data is a few MB). Audit/appointments grow forever → add retention or backups (`pg_dump`) before production. A busy 24/7 app can exhaust 100 CU-hours before month end (≈16 days at 0.25 CU continuous; scale-to-zero makes clinic-hours traffic far cheaper). Use the pooled URL for serverless; direct URL for admin tasks. |
+
+Interview one-liner: *"Vercel + Neon is free for a personal showcase and scales fine to a small
+clinic; the moment it is commercial, or needs guaranteed backups, global rate limits or background
+jobs, I move to Vercel Pro + Neon Launch, or Docker + Postgres/SQLite on a small VPS."*
 
 For the underlying configuration:
 
@@ -326,11 +421,13 @@ The same queries run on SQLite locally and Postgres in production.
 - RBAC smoke-tested: manager reaches doctors/departments/notifications/users/audit; reception and doctor are redirected from staff CRUD, users and audit; doctor sees only their own rows in dashboard, queue, appointments and CSV.
 - System-admin flow tested end-to-end in production mode over real HTTP form posts: login sets a signed cookie; creating a reception account stores `must_change_password=1`; "Badilisha neno la siri" returns a 12-char temporary password once and bumps `session_version`; temp login lands on `/admin/change-password` and `/admin` redirects there until changed; changing the password re-issues a working cookie and revokes the old one (307 → `/admin/login`); deactivated accounts cannot log in; role change to doctor links `doctor_id` and bumps the session version; revoke sessions and activate/deactivate update rows; self-deactivation, self-demotion, primary-manager deactivation/demotion are rejected with error notices; failed logins and every action are recorded in `audit_logs` and shown on `/admin/audit`.
 - `GET /api/health` returns `{ "status": "ok", "database": "ok", "dialect": "sqlite" }`.
-- Postgres path runtime-tested in an in-memory Postgres (`pg-mem`): schema DDL, seed (5 departments,
-  10 doctors, 57 schedule rows, 15 appointments, 3 staff accounts), migrations incl. the
-  `schema_meta` marker, paginated list, stats/breakdown counts as numbers, booking + duplicate-slot
-  `SlotTakenError`, queue promotion, schedule replacement/dedupe, notification outbox
-  insert → sent → join. (First real Neon deploy should still be checked via `/api/health`.)
+- Postgres path verified in an in-memory Postgres (`pg-mem`: schema DDL, seed, migrations, repositories,
+  outbox) and then **live on Neon behind Vercel**: `/api/health` returned
+  `dialect: "postgres"`, the first request created the schema and seed, and the landing page served
+  the seeded departments and doctors.
+- Live deployment (`https://tiba-health.vercel.app`, Vercel Hobby + Neon Free): production login
+  works with `ADMIN_EMAIL`/`ADMIN_PASSWORD`, the login page shows no demo credentials, and the
+  Neon pooled connection string with `channel_binding=require` works with `pg`.
 - Security smoke-tested in production mode: CSP/HSTS/X-Frame-Options/nosniff/Referrer-Policy/
   Permissions-Policy/COOP headers present, `X-Powered-By` absent, `/admin` → 307 when logged out,
   admin pages `Cache-Control: no-store`, no credentials shown on `/admin/login`, CSV export

@@ -355,20 +355,38 @@ mapped, same TEXT UTC timestamps so application code needs no second code path).
   - Pagination: 15 seeded appointments → "Ukurasa 2 kati ya 2 · jumla ya miadi 15".
   - Schedules: seeded variations confirmed (doctor 2 off Monday, 5 off Saturday, 7 off Wednesday,
     10 mornings only = 36 slots); a day off returns the empty-slot message in the wizard.
-- **Postgres path** is verified by types, lint, production build and an in-memory Postgres
-  (`pg-mem`) runtime smoke test covering: schema DDL, seed, migrations (including the
-  `schema_meta` marker insert), repository queries (department counts, pagination, stats,
-  department breakdown, booking with `RETURNING id`, duplicate-slot `SlotTakenError`, queue
-  promotion, schedule replacement with `normalizeSlots`, notification outbox insert/update/join).
-  No live Postgres server was run in this local environment; `pg-mem` lacks `AT TIME ZONE` and
-  maps unique-constraint errors without a constraint name, so the DDL default expression was
-  substituted in the test only. The first Vercel/Neon deploy should still be checked via
-  `/api/health` (`dialect: "postgres"`) and one booking.
+- **Postgres path** verified by types, lint, production build, an in-memory Postgres (`pg-mem`)
+  runtime smoke test (schema DDL, seed, migrations including the `schema_meta` marker, repository
+  queries, pagination, stats, booking with `RETURNING id`, duplicate-slot `SlotTakenError`, queue
+  promotion, schedule replacement, notification outbox), and then **live on Neon behind Vercel**:
+  `/api/health` returned `dialect: "postgres"`, the first request created the schema and seeded the
+  clinic plus the manager account, and the landing page served the seeded departments/doctors.
+  The Neon pooled connection string with `sslmode=require&channel_binding=require` works with `pg`
+  (it ignores channel binding and may log one SSL-mode warning).
 
 ## 12. Known limitations and scaling path
 
+### Hosting platform limits (Vercel Hobby + Neon Free, checked Dec 2026)
+
+- **Vercel Hobby**: personal, **non-commercial** use only (Terms §4); monthly included 1,000,000
+  function invocations, 4 CPU-hours active CPU, 360 GB-hours provisioned memory, 100 GB fast data
+  transfer, 10 GB fast origin transfer; 4.5 MB request/response body, 250 MB function bundle; cron
+  at most once/day; no paid overage (wait for the 30-day reset); ephemeral disk; stateless
+  instances; short-lived logs.
+- **Neon Free**: per project per month 100 CU-hours compute, 1 GB storage, 5 GB public network
+  transfer; 10 branches, 100 projects, 20 GB account-wide storage; scale-to-zero after 5 min idle;
+  compute suspended until next month if CU-hours/egress are exhausted (data retained); ~6 h instant
+  restore + 1 snapshot; no SLA.
+- **Architectural response in this app**: Postgres is mandatory on Vercel (SQLite needs a volume on
+  Docker/VPS); rate limiting is per instance (Redis/Upstash for global limits); notifications are
+  dispatched inline because Hobby cron is daily-only; CSV export is capped at 5,000 rows (<4.5 MB);
+  auth reads the primary (one PK lookup per request); first-load cold start includes Neon wake-up.
+  Commercial clinic → Vercel Pro or Docker + VPS; backups/retention → `pg_dump` or Neon Launch.
+
 | Limitation | Impact | Path forward |
 | ---------- | ------ | ------------ |
+| Vercel Hobby is non-commercial + ephemeral/stateless | No SQLite persistence, per-instance rate limits, no frequent cron, commercial use disallowed | Commercial → Vercel Pro or Docker + VPS; Redis-backed rate limiter; background worker for notifications |
+| Neon Free compute/storage/egress caps | 100 CU-hours + 1 GB storage + 5 GB egress per project/month; compute suspends until next period when exhausted | Fine for clinic-scale demo; monitor usage, add retention/backups (`pg_dump`), upgrade to Launch for production |
 | SQLite default is single-node | Cannot scale horizontally with writes on SQLite | Set `DATABASE_URL` — repositories already run unchanged on Postgres; add a managed PG + replica |
 | 15 s polling instead of push | Up to 15 s staleness on the queue board | SSE endpoint or WebSocket channel broadcasting status changes |
 | Inline notification dispatch | A slow gateway adds latency to the action (bounded by 8 s timeout) | Move `sendPendingNotifications()` to a cron/queue worker; add retry backoff |

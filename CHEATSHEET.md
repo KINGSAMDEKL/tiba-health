@@ -11,10 +11,14 @@ For the long-form docs see [README.md](README.md) · [TECH.md](TECH.md) · [STRU
 
 **Numbers to remember:** 5 departments · 10 doctors · 10 slot times/day max (09:00–11:30, 14:00–15:30; lunch 12:00–14:00) · per-doctor weekday schedules (Mon–Sat; Sunday closed) · booking window 14 days · 15 seeded appointments · 3 staff roles · 6 permissions · 8 tables · 8 admin panel pages · reference `TB-` + 6 chars · session 12 h · temp password 12 chars · queue refresh every 15 s · CSV export cap 5000 rows · page size 10.
 
-**Demo logins:**
+**Demo logins (local dev / seed defaults):**
 - Manager: `admin@tiba.health` / `Tiba@2026` (everything incl. `/admin/users` and `/admin/audit`)
 - Reception: `mapokezi@tiba.health` / `Mapokezi@2026` (appointments, queue, notifications)
 - Doctor: `daktari@tiba.health` / `Daktari@2026` (own appointments + own queue only)
+
+> **Production:** the manager is seeded from `ADMIN_EMAIL` + `ADMIN_PASSWORD`; the demo passwords above are never seeded in production and `/admin/login` shows no credentials. Add staff from `/admin/users`.
+>
+> **Live deployment:** https://tiba-health.vercel.app (Vercel Hobby + Neon Free). Exact steps, env table, troubleshooting and platform limits: [README.md § Deploy](README.md#deploy).
 
 ---
 
@@ -65,7 +69,7 @@ npm start
 | `/` | `src/app/page.tsx` | Server Component, dynamic | Stats, departments, doctors & live queue straight from repositories |
 | `/book` | `src/app/book/page.tsx` | Server Component, dynamic | Loads departments/doctors/dates, passes to client wizard |
 | `/appointments/[reference]` | `src/app/appointments/[reference]/page.tsx` | Server Component, dynamic | Ticket, timeline, queue position, `AutoRefresh` when active today |
-| `/admin/login` | `src/app/admin/login/page.tsx` | Server Component, dynamic | Redirects to `/admin` if already signed in; lists demo roles |
+| `/admin/login` | `src/app/admin/login/page.tsx` | Server Component, dynamic | Redirects to `/admin` if already signed in; no credentials shown |
 | `/admin` | `src/app/admin/(panel)/page.tsx` | Server Component, dynamic | Dashboard KPIs (doctor-scoped) |
 | `/admin/appointments` | `src/app/admin/(panel)/appointments/page.tsx` | Server Component, dynamic | Filters + pagination (10/page) + CSV link + transition forms |
 | `/admin/queue` | `src/app/admin/(panel)/queue/page.tsx` | Server Component, dynamic | Check-in, call next, complete; doctors locked to own queue |
@@ -389,7 +393,7 @@ Connection (`server/db/connection.ts`): lazy promise cached on `globalThis.__tib
 ### Database / backend
 20. **Why SQLite?** Single-node clinic app, relational data, zero ops, built into Node. Limits: single writer, no horizontal scale, ephemeral on serverless — which is why there is a Postgres adapter.
 21. **How does the Postgres adapter work?** `DbDriver` interface; `PostgresDriver` wraps `pg.Pool`, rewrites `?`→`$n`, appends `RETURNING id` to inserts, normalises PG error codes to the SQLite-style messages repositories already handle, and uses a checked-out client for transactions. Repositories never change. Selected by `DATABASE_URL`.
-22. **What about serverless (Vercel)?** Ephemeral filesystem means SQLite won't persist → set `DATABASE_URL` to a serverless Postgres (Neon/Supabase) using the pooled connection string. `DB_POOL_MAX` defaults to 1 on Vercel; `AUTH_SECRET` (≥32 chars) and `ADMIN_PASSWORD` are required, demo staff accounts are seeded only if their passwords are set. First request creates schema/seed/migrations automatically.
+22. **What about serverless (Vercel)?** Ephemeral filesystem means SQLite won't persist → set `DATABASE_URL` to a serverless Postgres (Neon/Supabase) using the **pooled** connection string (`-pooler` host; keep `sslmode=require&channel_binding=require`, `pg` ignores channel binding harmlessly). `DB_POOL_MAX` defaults to 1 on Vercel; `AUTH_SECRET` (≥32 chars) and `ADMIN_PASSWORD` are required; demo staff accounts are seeded only if their passwords are set. First request (`/api/health`) creates schema/seed/migrations automatically; if DDL fails on the pooled URL, use the direct URL once. Production ignores the demo `Tiba@2026` — the manager comes from `ADMIN_EMAIL`/`ADMIN_PASSWORD`; changing env after seeding does not update the DB row (reset via Neon SQL or `DROP SCHEMA public CASCADE; CREATE SCHEMA public;` + redeploy).
 23. **How do read replicas work?** `DATABASE_READ_URL` creates a second pool; `queryAllRead`/`queryOneRead` serve lists, stats, dashboard, queue and CSV; writes and read-after-write paths (booking, availability, status updates, tracking by reference) stay on the primary to avoid replication lag; no replica → same pool as primary.
 24. **Two patients book the same slot simultaneously?** Transaction serialises writers (SQLite `BEGIN IMMEDIATE`; Postgres row lock via checked-out client); unique constraint is the ultimate guard; loser gets `SlotTakenError`.
 25. **How is queue number safe?** Same transaction computes `MAX+1`; scoped per `queue_date` (known limitation: per-day not per-doctor).
@@ -418,15 +422,17 @@ Connection (`server/db/connection.ts`): lazy promise cached on `globalThis.__tib
 
 ### Product / deployment
 46. **Why Kiswahili-first?** Target users are Tanzanian patients; dates use `"sw"` locale; docs stay English for engineering.
-47. **How deploy?** `npm run build` (standalone) → Dockerfile (node:24-alpine, non-root, `/app/data` volume, PORT 3000) on Render/Railway/Fly/VPS with SQLite; or Vercel/serverless with `DATABASE_URL` (Postgres) + optional `DATABASE_READ_URL`.
+47. **How deploy?** Two paths. **Vercel + Neon (free showcase):** Neon project → copy pooled Postgres connection string → Vercel import `KINGSAMDEKL/tiba-health` (Root `./`, Next.js, Node 24+) → env `DATABASE_URL`, `AUTH_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` → Deploy → open `/api/health` once to seed → sign in at `/admin/login` → add staff in `/admin/users`. Push to `main` auto-deploys; env changes need Redeploy. **Docker (persistent SQLite):** `npm run build` standalone image (node:24-alpine, non-root, `/app/data` volume, PORT 3000) on Render/Railway/Fly/VPS. Exact steps: README § Deploy.
 48. **What would you improve first?** Automated tests (node:test for repos/validation with `:memory:` SQLite and a `poolFactory` for Postgres; Playwright E2E), MFA + persistent lockout, Redis-backed rate limits, numbered migrations, background worker for notifications, realtime SSE, partial unique index for cancellation, tamper-evident audit (hash chain).
-49. **What are you unsure about?** Name a real gap honestly + plan (e.g., Postgres path hasn't been run against a live server here — verified by types/build/code review; no E2E tests; rate limits are per-instance in memory; audit log is not tamper-evident; queue number scoped per day not per doctor).
+49. **What are you unsure about?** Name a real gap honestly + plan (e.g., no E2E tests; rate limits are per-instance in memory; audit log is not tamper-evident; queue number scoped per day not per doctor; free-tier platform caps — Vercel Hobby non-commercial, Neon Free 100 CU-hours/1 GB/5 GB and no SLA; no backups/retention yet). Postgres itself is now verified live on Neon + Vercel.
 50. **How would you scale to many clinics?** Postgres + tenant scoping (`clinic_id`), pooled connections + read replicas, SSE/push for queues, cache read-heavy landing stats, background jobs for notifications, per-clinic config.
 51. **What can a system admin do here?** Create/edit staff accounts, assign roles (doctor linked to a doctor record), activate/deactivate accounts, reset passwords (one-time temp password + forced change), revoke all sessions of a user, change their own password, and read the audit log. They still can't reset their own password via the users screen or demote/deactivate the bootstrap manager — guardrails against lockout.
 52. **How do you revoke a stateless cookie session?** `session_version` counter in `admin_users`; the signed token carries `sv`; `getSession()` compares token `sv` to the DB row and also checks `is_active`. Bumping `sv` (reset, password change, role change, revoke, deactivate) invalidates every existing token at once. Trade-off: one indexed PK lookup per request — fine at clinic scale; alternative is a session table/Redis when scale demands it.
 53. **How does the temporary password flow work?** `generateTemporaryPassword()` (12 chars, `crypto.randomInt`, guaranteed letter+digit) → only scrypt hash stored; `must_change_password = 1`, `session_version + 1`; plaintext returned once in the action state for the manager to copy. User logs in → `loginAction`/`requireAdmin` redirects to `/admin/change-password` → current-password check + policy → flag cleared + `sv` bumped + cookie reissued. Temp password never goes to audit metadata, URL, logs or DB.
 54. **How do you stop an admin locking everyone out?** Self-protection (no self deactivate/demote/reset/revoke from `/admin/users`), the bootstrap manager (lowest-id manager) can't be deactivated or demoted, the last active manager can't be removed, doctor role needs a valid linked doctor. Own password changes still go through `/admin/change-password`.
 55. **How is the audit trail built?** Append-only `audit_logs` table; `recordAudit()` / `auditSession()` inserts actor (id/email/role), action, target, summary, JSON metadata and IP; wrapped in try/catch so auditing never breaks the business action. Actions are namespaced (`auth.*`, `user.*`, `appointment.*`, `queue.*`, `doctor.*`, `department.*`, `notification.*`); `/admin/audit` filters by prefix. Honest limit: not cryptographically tamper-evident — hash chaining/external shipping is the next step.
+56. **What are the limits of Vercel Hobby + Neon Free?** Vercel Hobby: personal **non-commercial** only; 1M function invocations, 4 CPU-hrs active CPU, 360 GB-hrs memory, 100 GB fast data transfer, 10 GB fast origin transfer per month; 4.5 MB body, 250 MB bundle; cron once/day; no overage (wait for 30-day reset); ephemeral disk + stateless instances → SQLite impossible, per-instance rate limits, no background worker. Neon Free: per project/month 100 CU-hours compute, 1 GB storage, 5 GB egress (10 branches, 100 projects, 20 GB account-wide); scale-to-zero after 5 min idle; compute suspends until next month when CU-hours/egress run out (data kept); ~6 h restore + 1 snapshot; no SLA. Both are plenty for a clinic-scale showcase; commercial clinic → Vercel Pro ($20/seat/mo) or Docker + VPS, backups via `pg_dump`/Neon Launch.
+57. **Production login says wrong email/password after first deploy?** The manager row was seeded from the env values at the first request; production never seeds `Tiba@2026`, and editing env vars afterwards doesn't update the existing row. Check exact `ADMIN_EMAIL`/`ADMIN_PASSWORD` in Vercel → Settings → Environment Variables; inspect `SELECT id,email,role,is_active,must_change_password FROM admin_users;` in Neon SQL Editor; reset with a locally generated scrypt hash (`salt:derived` = 16-byte hex salt + `scryptSync(pw, salt, 64)`), or wipe with `DROP SCHEMA public CASCADE; CREATE SCHEMA public;` + Redeploy + `/api/health`. Also remember the 5-failed-attempts/15-min in-memory login limiter.
 
 ### Behavioural framing
 Use **Situation → Action → Result → Lesson**, 60–90 s. Never be defensive about choices: "I considered X; chose Y because Z; here's the trade-off and how I'd migrate."
@@ -436,7 +442,8 @@ Use **Situation → Action → Result → Lesson**, 60–90 s. Never be defensiv
 ## 11. Known limitations (say these honestly)
 
 - No automated test suite (only `tsc`, ESLint, `next build`, manual smoke checks).
-- Postgres path is tested against an in-memory Postgres (`pg-mem`: schema, seed, migrations, repositories, outbox) but has not been run against a live Postgres server in this environment — verify `/api/health` (`dialect: "postgres"`) and a booking after the first deploy.
+- Postgres path is tested against an in-memory Postgres (`pg-mem`) and has now been verified live on Neon behind Vercel (`/api/health` → `dialect: "postgres"`, schema/seed created on the first request, landing page served seeded departments).
+- Hosting free-tier limits: Vercel Hobby is personal/non-commercial only, stateless (per-instance rate limits, no background worker, cron once/day, 4.5 MB body), and Neon Free caps at 100 CU-hours + 1 GB storage + 5 GB egress per project/month with no SLA/backups (compute suspends until next month if exhausted).
 - No numbered DB migrations; schema is idempotent DDL in both dialects + `migrate.ts` markers, dev changes may need `db:reset`.
 - Cancelled appointments keep the slot occupied (unique constraint).
 - Queue number is per day across the clinic, not per doctor.
