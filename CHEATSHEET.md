@@ -7,12 +7,12 @@ For the long-form docs see [README.md](README.md) · [TECH.md](TECH.md) · [STRU
 
 ## 1. The 60-second pitch
 
-> "Tiba Health is a clinic appointments and live-queue platform, Kiswahili-first for Tanzania. Patients book a consultation without an account, get a reference like `TB-7KQ4ZP` and a queue number, then track their live position. Staff sign in with role-based access — manager, reception or doctor — to check patients in, call the next patient, manage the queue, edit per-doctor weekly schedules, review paginated appointment history with CSV export, and CRUD doctors and departments. Every booking and status change queues a WhatsApp/SMS message in an outbox. It is Next.js 16 App Router with Server Components and Server Actions, runs on SQLite via Node's built-in `node:sqlite` out of the box, and switches to PostgreSQL with optional read replicas by setting `DATABASE_URL` — same SQL, one `DbDriver` interface. Zero ORM, scrypt password hashing, HMAC-signed session cookie, one `npm install` to run."
+> "Tiba Health is a clinic appointments and live-queue platform, Kiswahili-first for Tanzania. Patients book a consultation without an account, get a reference like `TB-7KQ4ZP` and a queue number, then track their live position. Staff sign in with role-based access — manager, reception or doctor — to check patients in, call the next patient, manage the queue, edit per-doctor weekly schedules, review paginated appointment history with CSV export, and CRUD doctors and departments. The manager is a real system admin: create/disable staff accounts, reset passwords with a one-time temporary password and forced first-login change, revoke sessions instantly via a `session_version` checked on every request, and read an append-only audit trail. Every booking and status change queues a WhatsApp/SMS message in an outbox. It is Next.js 16 App Router with Server Components and Server Actions, runs on SQLite via Node's built-in `node:sqlite` out of the box, and switches to PostgreSQL with optional read replicas by setting `DATABASE_URL` — same SQL, one `DbDriver` interface. Zero ORM, scrypt password hashing, HMAC-signed session cookie, one `npm install` to run."
 
-**Numbers to remember:** 5 departments · 10 doctors · 10 slot times/day max (09:00–11:30, 14:00–15:30; lunch 12:00–14:00) · per-doctor weekday schedules (Mon–Sat; Sunday closed) · booking window 14 days · 15 seeded appointments · 3 staff roles · 4 permissions · 7 tables · reference `TB-` + 6 chars · session 12 h · queue refresh every 15 s · CSV export cap 5000 rows · page size 10.
+**Numbers to remember:** 5 departments · 10 doctors · 10 slot times/day max (09:00–11:30, 14:00–15:30; lunch 12:00–14:00) · per-doctor weekday schedules (Mon–Sat; Sunday closed) · booking window 14 days · 15 seeded appointments · 3 staff roles · 6 permissions · 8 tables · 8 admin panel pages · reference `TB-` + 6 chars · session 12 h · temp password 12 chars · queue refresh every 15 s · CSV export cap 5000 rows · page size 10.
 
 **Demo logins:**
-- Manager: `admin@tiba.health` / `Tiba@2026` (everything)
+- Manager: `admin@tiba.health` / `Tiba@2026` (everything incl. `/admin/users` and `/admin/audit`)
 - Reception: `mapokezi@tiba.health` / `Mapokezi@2026` (appointments, queue, notifications)
 - Doctor: `daktari@tiba.health` / `Daktari@2026` (own appointments + own queue only)
 
@@ -37,6 +37,9 @@ npm run dev -- -p 3200
 | http://localhost:3200/admin/doctors | Doctors CRUD + weekly schedule matrix (manager) |
 | http://localhost:3200/admin/departments | Departments CRUD (manager) |
 | http://localhost:3200/admin/notifications | Ujumbe outbox: gateway status, retry queued/failed |
+| http://localhost:3200/admin/users | Staff accounts: create/edit, activate/deactivate, reset password, revoke sessions (manager) |
+| http://localhost:3200/admin/audit | Append-only audit trail with category filter (manager) |
+| http://localhost:3200/admin/change-password | Self-service password change; forced first sign-in for new/reset accounts |
 | http://localhost:3200/api/admin/appointments/export?date= | CSV export (requires session) |
 | http://localhost:3200/api/health | `{ status: "ok", database: "ok", dialect: "sqlite" }` |
 
@@ -51,7 +54,7 @@ npm start
 
 > Seeded appointments are relative to "today". Run `npm run db:reset` right before the demo and restart the server. The reset also restores the demo schedule variations (doctor 2 off Monday, 5 off Saturday, 7 off Wednesday, 10 mornings only).
 
-**Demo order (2 minutes):** `/` live queue card → `/book` pick Idara → Daktari → Tarehe (try a day off) → muda → details → ticket → `/admin/login` → `/admin` → `/admin/queue` (Sajili → Anza uchunguzi → Kamilisha) → refresh ticket → `/admin/notifications` shows the queued messages → `/admin/appointments` page 2 + "Pakua CSV" → `/admin/doctors` open "Ratiba ya wiki".
+**Demo order (2 minutes):** `/` live queue card → `/book` pick Idara → Daktari → Tarehe (try a day off) → muda → details → ticket → `/admin/login` → `/admin` → `/admin/queue` (Sajili → Anza uchunguzi → Kamilisha) → refresh ticket → `/admin/notifications` shows the queued messages → `/admin/appointments` page 2 + "Pakua CSV" → `/admin/doctors` open "Ratiba ya wiki" → `/admin/users` reset reception's password → sign in with the temp password → forced `/admin/change-password` → `/admin/audit` shows the trail.
 
 ---
 
@@ -69,6 +72,9 @@ npm start
 | `/admin/doctors` | `src/app/admin/(panel)/doctors/page.tsx` | Server Component, dynamic | CRUD + weekly schedule matrix (`staff:manage`) |
 | `/admin/departments` | `src/app/admin/(panel)/departments/page.tsx` | Server Component, dynamic | CRUD (`staff:manage`) |
 | `/admin/notifications` | `src/app/admin/(panel)/notifications/page.tsx` | Server Component, dynamic | Outbox list, gateway status, retry (`notifications:manage`) |
+| `/admin/users` | `src/app/admin/(panel)/users/page.tsx` | Server Component, dynamic | Staff accounts CRUD, activate/deactivate, reset password, revoke sessions (`users:manage`) |
+| `/admin/audit` | `src/app/admin/(panel)/audit/page.tsx` | Server Component, dynamic | Audit trail viewer + category filter (`audit:read`) |
+| `/admin/change-password` | `src/app/admin/change-password/page.tsx` | Server Component, dynamic | Self-service change; outside `(panel)` so forced change doesn't loop |
 | `/api/admin/appointments/export` | `src/app/api/admin/appointments/export/route.ts` | Route Handler | CSV download; 401 without session; doctor-scoped |
 | `/api/health` | `src/app/api/health/route.ts` | Route Handler | Liveness + `SELECT 1` + active dialect |
 | 404 | `src/app/not-found.tsx` | Server Component | Swahili 404 |
@@ -84,9 +90,9 @@ src/
   server/
     db/         connection.ts (engine selection, primary/read pools, tx) · types.ts ·
                 sqlite.ts · postgres.ts · schema.ts · defaults.ts · seed.ts · migrate.ts
-    repositories/  ONLY place with SQL (prepared statements, `?` params)
+    repositories/  ONLY place with SQL (prepared statements, `?` params); includes adminUsers.ts + auditLogs.ts
     notifications/ outbox dispatch (WhatsApp Cloud API / Beem SMS)
-    actions/    "use server" mutations: auth → validate → repository → revalidate
+    actions/    "use server" mutations: auth → validate → repository → revalidate; includes users.ts
   types/        ambient typing for node:sqlite
 ```
 
@@ -94,7 +100,7 @@ Note: Swahili naming was deliberately introduced in the data layer for some func
 
 ---
 
-## 4. How the app works — six flows
+## 4. How the app works — seven flows
 
 ### A. Landing page (`/`)
 1. Dynamic Server Component renders on every request.
@@ -116,11 +122,12 @@ Note: Swahili naming was deliberately introduced in the data layer for some func
 
 ### D. Admin login, session & RBAC
 1. `LoginForm` (client) uses `useActionState(loginAction)`.
-2. `loginAction` (`server/actions/auth.ts`): normalises email, `findAdminByEmail()` returns `role` + `doctor_id`, `verifyPassword()` = scrypt + `timingSafeEqual`; on failure returns the same generic error (it still runs the scrypt path when email is missing so timing doesn't reveal existence).
-3. Success → `createSessionToken` = `base64url(JSON{sub,email,name,role,doctorId,exp})` + `.` + HMAC-SHA256 signature (`AUTH_SECRET`). Cookie `tiba_session`: `HttpOnly`, `SameSite=Lax`, `Secure` in production, 12 h. Legacy `admin` role tokens map to `manager`.
-4. Every admin page: `admin/(panel)/layout.tsx` calls `requireAdmin()` → no valid session = redirect `/admin/login` (307).
-5. **Permissions** (`lib/roles.ts`): `manager` = all; `reception` = `appointments:manage`, `queue:manage`, `notifications:manage`; `doctor` = `appointments:manage`, `queue:manage`. Pages call `requirePermission(...)` (no permission → redirect `/admin`), `AdminNav` hides links via `hasPermission`, and **every Server Action calls `requirePermission` again** — UI hiding is never the security boundary.
-6. **Doctor scope**: `scopeDoctorId(session)` returns `session.doctorId ?? -1` for doctors, `undefined` otherwise. It is passed as `doctorId` to `listAppointmentsPage`, `listAppointments` (CSV), dashboard stats, `getQueueForDate`, `takeNextWaiting`, and checked on `updateStatusAction` (appointment must belong to the doctor). Verified: doctor login sees only own rows in list, dashboard, queue and CSV; `/admin/doctors` and `/admin/notifications` redirect away.
+2. `loginAction` (`server/actions/auth.ts`): rate-limited (5/15 min per IP+email, 30/15 min per IP); normalises email, `findAdminByEmail()` returns the account row (`role`, `doctor_id`, `is_active`, `must_change_password`, `session_version`), `verifyPassword()` = scrypt + `timingSafeEqual`; on failure returns the same generic error and **always runs the scrypt path** (`DUMMY_PASSWORD_HASH` for unknown emails) so timing doesn't reveal existence. Inactive accounts are blocked with a distinct "imezimwa" message; failed/blocked attempts are audited (`auth.login_failed`, `auth.login_blocked`).
+3. Success → `createSessionToken` = `base64url(JSON{sub,email,name,role,doctorId,sv,exp})` + `.` + HMAC-SHA256 signature (`AUTH_SECRET`). Cookie `tiba_session`: `HttpOnly`, `SameSite=Lax`, `Secure` in production, 12 h. Legacy `admin` role tokens map to `manager`.
+4. Every admin page: `admin/(panel)/layout.tsx` calls `requireAdmin()` → no valid session = redirect `/admin/login` (307); `mustChangePassword` = redirect `/admin/change-password`. That page uses `getSession()` directly (not `requireAdmin`) to avoid a redirect loop.
+5. **`getSession()` is DB-checked on every request**: verifies the HMAC token, then `findAdminForSession(sub)` — account must exist, `is_active = 1`, and `session_version === token.sv`; role/name/email/doctorId and `mustChangePassword` are read fresh from the row. Bumping `session_version` (password reset/change, role change, revoke sessions, deactivation) therefore invalidates every outstanding cookie immediately — stateless cookie, stateful revocation.
+6. **Permissions** (`lib/roles.ts`): six permissions — `appointments:manage`, `queue:manage`, `staff:manage`, `notifications:manage`, `users:manage`, `audit:read`. `manager` = all; `reception` = appointments, queue, notifications; `doctor` = appointments, queue. Pages call `requirePermission(...)` (no permission → redirect `/admin`), `AdminNav` hides links via `hasPermission`, and **every Server Action calls `requirePermission` again** — UI hiding is never the security boundary.
+7. **Doctor scope**: `scopeDoctorId(session)` returns `session.doctorId ?? -1` for doctors, `undefined` otherwise. It is passed as `doctorId` to `listAppointmentsPage`, `listAppointments` (CSV), dashboard stats, `getQueueForDate`, `takeNextWaiting`, and checked on `updateStatusAction` (appointment must belong to the doctor). Verified: doctor login sees only own rows in list, dashboard, queue and CSV; `/admin/doctors` and `/admin/notifications` redirect away.
 
 ### E. Queue board & mutations (`/admin/queue`)
 - Forms post to Server Actions (`updateStatusAction`, `callNextAction`).
@@ -134,14 +141,22 @@ Note: Swahili naming was deliberately introduced in the data layer for some func
 - **Schedules**: `doctor_schedules(doctor_id, weekday 1–6, slots CSV)`, `UNIQUE(doctor_id, weekday)`. Missing weekday = day off. `normalizeSlots` filters to `SLOT_TIMES`, dedupes, sorts. New doctors get Mon–Sat default via `setDefaultDoctorSchedule`. Manager edits the matrix on `/admin/doctors` (checkboxes `slots_<weekday>` → `updateDoctorScheduleAction` → `replaceDoctorSchedule` in a transaction). Seed creates variations; a one-time migration (`schema_meta` key `schedules_backfilled_v1`) backfills defaults for old DBs.
 - **Notifications (Ujumbe)**: `notifications` outbox table (`queued`/`sent`/`failed`, channel `whatsapp`/`sms`, `provider_ref`, `error`). `notifyAppointment` builds a Kiswahili message per status, inserts the row, then `dispatchNotification` sends via WhatsApp Cloud API or Beem Africa SMS (8 s timeout). No keys → stays `queued` (demo mode); provider error → `failed`. `/admin/notifications` can retry one or all pending (`sendPendingNotifications`).
 
+### G. Staff accounts, password reset, forced change & audit (manager)
+- `/admin/users` (`requirePermission("users:manage")`) lists accounts with role/doctor/status badges and actions: create (`createUserAction`), edit role/doctor (`updateUserAction`), activate/deactivate (`toggleUserActiveAction`), reset password (`resetUserPasswordAction`), revoke sessions (`revokeUserSessionsAction`).
+- **Create / reset**: `generateTemporaryPassword()` = 12 chars from an unambiguous alphabet (`crypto.randomInt`, guaranteed letter + digit); only the scrypt hash is stored. Reset sets `must_change_password = 1` and bumps `session_version`, and returns `{ email, tempPassword }` **once** in the client action state — never in URL, logs, audit metadata or DB. The user signs in with it and is redirected to `/admin/change-password`, where `changePasswordAction` verifies the current (temporary) password, applies `validatePassword` (8–72, letter + digit), clears the flag, bumps `session_version` again and re-issues the cookie with the new `sv`.
+- **Guardrails** (`server/actions/users.ts`): cannot deactivate/demote/reset/revoke self via `/admin/users`; bootstrap manager = lowest-id manager cannot be deactivated or demoted; last active manager cannot be removed; `doctor` role requires a linked existing doctor. Admin can still change their own password via `/admin/change-password`.
+- **Audit trail** (`audit_logs`, append-only): `recordAudit()`/`auditSession()` is best-effort (try/catch, never breaks the action), captures actor id/email/role, action, target, summary, JSON metadata and IP. Auth events, `user.*`, `appointment.status/export`, `queue.call_next`, `doctor.*` (incl. schedule), `department.*`, `notification.retry/send_pending` are logged. `/admin/audit` (`audit:read`) shows the newest 200 with prefix filters (`auth.`, `user.`, `appointment.`, `queue.`, `doctor.`, `department.`, `notification.`).
+
 ---
 
 ## 5. Modify it live — "where do I change X?"
 
 | If they ask… | Go to | How |
 |---|---|---|
-| Admin / reception / doctor credentials | `.env` (`ADMIN_*`, `RECEPTION_*`, `DOCTOR_*`) | Edit then `npm run db:reset` + restart (seed-only) |
-| Password without wiping data | `data/tiba.db` via node script | See script below |
+| Admin / reception / doctor credentials | **Admin UI** `/admin/users` (manager resets temp password) · `.env` (`ADMIN_*`, `RECEPTION_*`, `DOCTOR_*`) | In-app reset is instant and revokes sessions; env vars are seed-only (`npm run db:reset` + restart) |
+| Password without wiping data | **Admin UI** `/admin/users` → "Badilisha neno la siri", or `/admin/change-password` for your own | No code needed; SQL fallback below |
+| Password policy | `src/lib/validation.ts` → `validatePassword()` | 8–72 chars, ≥1 letter + ≥1 digit |
+| Temp password format | `src/lib/password.ts` → `generateTemporaryPassword()` | 12 chars, unambiguous alphabet, guaranteed letter+digit |
 | Clinic name / branding / contact info | `src/lib/constants.ts` → `CLINIC` object (`name`, `shortName`, `tagline`, `description`, `about`, `phone`, `addressLine1/2`, `hours`) | One edit updates header, footer, metadata, ticket, admin shell and SMS/WhatsApp templates |
 | Accent colour / theme | `src/app/globals.css` → `--brand-50 … --brand-900` CSS variables | Change the 10 hex values; every `brand-*` utility and `::selection`/pulse-ring follow. Status/success colours stay `emerald-*` on purpose |
 | Logo icon | `src/components/icons.tsx` (`PulseIcon`) | SVG component reused across header/footer/login/admin |
@@ -154,7 +169,9 @@ Note: Swahili naming was deliberately introduced in the data layer for some func
 | Reference format/prefix | `lib/reference.ts` | Alphabet excludes 0/O/1/I; returns `TB-XXXXXX` |
 | Status labels / pill colours / buttons | `lib/constants.ts` → `STATUS_META`, `TRANSITION_LABELS`, `ACTIVE_STATUSES` | Single source of truth |
 | Which transitions are legal | `lib/constants.ts` → `ALLOWED_TRANSITIONS` | Enforced server-side in repository |
-| Roles & permissions | `lib/roles.ts` → `ROLE_PERMISSIONS`, `ROLE_META` | Single source of truth for nav, pages and actions |
+| Roles & permissions | `lib/roles.ts` → `ROLE_PERMISSIONS`, `ROLE_META` | Single source of truth for nav, pages and actions (six permissions: appointments, queue, staff, notifications, users, audit) |
+| Revoke a user's sessions | **Admin UI** `/admin/users` → "Ondoa vikao" | Bumps `session_version`; every cookie is invalid on the next request |
+| Audit log actions / retention | `src/server/repositories/auditLogs.ts`, `/admin/audit` page | Append-only inserts; viewer shows newest 200 (repo clamps 1–500) |
 | Validation rules (name/phone lengths, regex) | `lib/validation.ts` | `validatePatient`, `validateDoctor`, `validateIdara` |
 | Phone format | `lib/validation.ts` | `/^\+?[0-9][0-9\s-]{7,14}$/` |
 | Departments & doctors data | **Admin UI** (`/admin/departments`, `/admin/doctors`) | No code needed — DB-driven |
@@ -173,7 +190,13 @@ Note: Swahili naming was deliberately introduced in the data layer for some func
 
 ### 5.1 Change staff credentials (most likely live request)
 
-**Seed route (simplest):** stop server → edit `.env`:
+**In-app route (recommended, no restart):** sign in as manager → `/admin/users` → find the user →
+"Badilisha neno la siri" → copy the one-time temporary password shown → give it to the user →
+they sign in → forced to `/admin/change-password` → choose a new password. Their old sessions and
+any reset password die immediately (`session_version` bump). Your own password: sidebar →
+"Badilisha neno la siri" (`/admin/change-password`).
+
+**Seed route (fresh demo):** stop server → edit `.env`:
 
 ```
 ADMIN_NAME=...      ADMIN_EMAIL=...      ADMIN_PASSWORD=...
@@ -183,16 +206,14 @@ DOCTOR_NAME=...     DOCTOR_EMAIL=...     DOCTOR_PASSWORD=...
 
 → `npm run db:reset` → start again. Also update the demo box in `admin/login/page.tsx` and `defaultValue` in `LoginForm.tsx`.
 
-**Why reset?** The password is hashed once at seed time; `.env` is read only by `seed.ts` (staff) and by `AUTH_SECRET` at runtime.
-
-**Password change without losing data** (stop server first):
+**Password change without losing data** (fallback, stop server first — skips the policy/flag logic):
 
 ```powershell
 $env:NEWPW = "NewPass@123"
 node -e "const {DatabaseSync}=require('node:sqlite');const {randomBytes,scryptSync}=require('node:crypto');const salt=randomBytes(16).toString('hex');const hash=scryptSync(process.env.NEWPW,salt,64).toString('hex');const db=new DatabaseSync('data/tiba.db');db.prepare('UPDATE admin_users SET password_hash=? WHERE email=?').run(salt+':'+hash,'admin@tiba.health');console.log('password updated');"
 ```
 
-Stored format is `<salt hex>:<derived key hex>` (see `lib/password.ts`). Say: *"In production I'd build a change-password form that verifies the current password first."*
+Stored format is `<salt hex>:<derived key hex>` (see `lib/password.ts`). If you use the SQL fallback, also bump `session_version` so old cookies die: `UPDATE admin_users SET session_version = session_version + 1 WHERE email = ?`.
 
 ### 5.2 How to approach any live change (say this)
 
@@ -207,6 +228,8 @@ Stored format is `<salt hex>:<derived key hex>` (see `lib/password.ts`). Say: *"
 - Add a doctor via `/admin/doctors` → appears on `/` and in `/book` with the default Mon–Sat schedule (proves DB-driven UI, no code).
 - Uncheck a weekday in a doctor's "Ratiba ya wiki" → `/book` shows "Daktari hayupo kwa siku hii" for that weekday.
 - Log in as `daktari@tiba.health` → `/admin/appointments` shows "miadi zako tu" and CSV only contains their rows.
+- As manager on `/admin/users` → reset reception's password → open a private window → sign in with the temp password → land on `/admin/change-password` → `/admin/audit` shows `auth.login`, `user.reset_password`, `auth.change_password`.
+- As manager on `/admin/users` → click "Ondoa vikao" on reception → refresh reception's open tab → bounced to `/admin/login`.
 
 ---
 
@@ -243,9 +266,10 @@ Stored format is `<salt hex>:<derived key hex>` (see `lib/password.ts`). Say: *"
 | **`DbDriver` interface** (`get/all/run/exec/transaction/close`) | One storage abstraction: `SqliteDriver` and `PostgresDriver`; PG driver rewrites `?`→`$n`, appends `RETURNING id`, normalises error codes so repositories are engine-agnostic |
 | **No ORM** | Small schema, full SQL visibility; repositories isolate SQL; the driver interface already proves swappability |
 | **Server Actions** | Typed mutations, colocated validation + `requirePermission()`, same-origin/POST protections built in; fewer moving parts than hand-written API + client fetch |
-| **RBAC (`lib/roles.ts`)** | Explicit permission matrix; nav + pages + actions all check; doctors scoped to their own rows via `scopeDoctorId` |
+| **RBAC (`lib/roles.ts`)** | Explicit 6-permission matrix; nav + pages + actions all check; doctors scoped to their own rows via `scopeDoctorId` |
 | **scrypt + `timingSafeEqual` (Node crypto)** | Memory-hard password hashing, no extra dependency; constant-time comparison |
-| **HMAC-SHA256 stateless session cookie** | No session table, no Redis; signed payload with `role`/`doctorId` and 12 h expiry; `HttpOnly` + `SameSite=Lax` + `Secure` in prod |
+| **HMAC-SHA256 session cookie + DB cross-check** | Signed payload with `role`/`doctorId`/`sv` and 12 h expiry; `HttpOnly` + `SameSite=Lax` + `Secure` in prod; `getSession()` checks account active + `session_version` on every request → instant revocation without a session table |
+| **System-admin safety rails** | One-time temp passwords (`crypto.randomInt`), forced first-login change, password policy, self-action block, bootstrap-manager + last-manager protection, append-only `audit_logs` |
 | **Hand-written validation** (`lib/validation.ts`) | Zero dependency; explicit rules; discriminated unions; Zod would be a drop-in upgrade |
 | **Notification outbox** (`notifications` table) | Reliable decoupling: message row committed after appointment change; inline best-effort dispatch to WhatsApp Cloud API / Beem Africa SMS; retry from admin |
 | **`force-dynamic` on DB pages** | Correctness first: live queue/status must never be a build-time snapshot; trade-off: no static caching |
@@ -267,12 +291,16 @@ appointments(id, reference UNIQUE, patient_name, patient_phone, reason, doctor_i
              scheduled_at "YYYY-MM-DDTHH:mm:00", slot_key "YYYY-MM-DDTHH:mm", queue_number, queue_date,
              status CHECK IN (6 values), created_at, updated_at, UNIQUE(doctor_id, slot_key))
 admin_users(id, email UNIQUE, name, password_hash, role CHECK('manager','reception','doctor'),
-            doctor_id FK NULL → doctors SET NULL, created_at)
+            doctor_id FK NULL → doctors SET NULL, is_active, must_change_password,
+            session_version, last_login_at, created_at)
 notifications(id, appointment_id FK NOT NULL → appointments CASCADE, channel CHECK('whatsapp','sms'),
               recipient, message, status CHECK('queued','sent','failed'), provider_ref, error, created_at, sent_at)
+audit_logs(id, actor_id NULL, actor_email, actor_role, action, target_type, target_id, summary,
+           metadata DEFAULT '{}', ip, created_at)
 schema_meta(key PK, value)
 Indexes: (queue_date, status), (doctor_id, queue_date), (department_id),
-         (notifications.appointment_id), (notifications.created_at), (doctor_schedules.doctor_id)
+         (notifications.appointment_id), (notifications.created_at), (doctor_schedules.doctor_id),
+         (audit_logs.created_at), (audit_logs.action)
 ```
 
 Connection (`server/db/connection.ts`): lazy promise cached on `globalThis.__tibaDb` (survives dev hot reload). `DATABASE_URL` → `PostgresDriver` pool (`DB_POOL_MAX` default 5, or 1 when `VERCEL` is set); otherwise `SqliteDriver` at `DATABASE_PATH` with `WAL`, `foreign_keys=ON`, `busy_timeout=5000`. `DATABASE_READ_URL` adds a read pool used by `queryAllRead`/`queryOneRead` (lists, stats, dashboard, queue, CSV) — falls back to primary. Boot order: schema → seed → migrate. `transaction()` = `BEGIN IMMEDIATE`/`COMMIT`/`ROLLBACK` (SQLite, with promise-chain lock) or checked-out client (Postgres). `GET /api/health` reports the dialect.
@@ -289,6 +317,10 @@ Connection (`server/db/connection.ts`): lazy promise cached on `globalThis.__tib
 | Slot belongs to doctor's schedule | `getDoctorSlotsForDate()` in `getAvailabilityAction` **and** `createBookingAction` |
 | Only legal status transitions | `ALLOWED_TRANSITIONS` checked in repository (`updateAppointmentStatus`) |
 | Doctors see only their own data | `scopeDoctorId(session)` in page queries, CSV route and action ownership checks |
+| Revoked sessions stop working immediately | `session_version` in token vs DB row checked by `getSession()` on every request |
+| Reset/created accounts must change password | `must_change_password` flag → `requireAdmin()` redirects to `/admin/change-password` |
+| No admin lockout | Self-action block, bootstrap-manager (lowest-id manager) protection, last-active-manager rule in `actions/users.ts` |
+| Sensitive actions are traceable | Append-only `audit_logs` written best-effort by `recordAudit()` / `auditSession()` |
 | No orphan doctors / doctors with appointments not deleted | FK `ON DELETE RESTRICT`, `deleteDoctor` counts appointments first and returns friendly error (deactivate instead) |
 | Valid input only | Server-side validation in every action + `CHECK` on status/weekday/channel/role |
 | Times are clinic-local | Wall-clock strings + `Intl.DateTimeFormat` with `Africa/Dar_es_Salaam` |
@@ -311,17 +343,21 @@ Connection (`server/db/connection.ts`): lazy promise cached on `globalThis.__tib
 | Transport | `Secure` cookie in production + HSTS header; `Referrer-Policy`, `Permissions-Policy`, `X-Powered-By` off |
 | SQL injection | 100 % prepared statements with `?` parameters; sort direction whitelisted to ASC/DESC |
 | Unauthorised admin access | `requireAdmin()` in `(panel)/layout.tsx` **and every admin action**; verified 307 redirect when logged out |
-| Privilege escalation | `requirePermission()` on every restricted page/action; nav hiding is cosmetic only; verified reception→doctors 307, doctor→notifications 307 |
+| Privilege escalation | `requirePermission()` on every restricted page/action; nav hiding is cosmetic only; `users:manage`/`audit:read` only for manager; verified reception/doctor 307 away from `/admin/users`, `/admin/audit`, `/admin/doctors`, `/admin/notifications` |
 | Cross-doctor data access | `scopeDoctorId` on every list/stat/queue/export + ownership check on `updateStatusAction`; verified doctor CSV contains only own rows |
 | CSV formula injection | `csvCell()` prefixes `'` for cells starting with `= + - @`, tab or CR; export also requires `appointments:manage`, validates `date` and is doctor-scoped |
-| Cookie tampering | HMAC-SHA256 signature verified with `timingSafeEqual`; exactly two token parts; expiry checked |
+| Cookie tampering / stolen cookie | HMAC-SHA256 signature verified with `timingSafeEqual`; exactly two token parts; expiry checked; **plus** DB cross-check (`is_active`, `session_version`) on every request so disabling an account or revoking sessions kills live cookies immediately |
+| Weak passwords | Policy in `validatePassword()`: 8–72 chars, ≥1 letter + ≥1 digit; temp passwords are 12 random chars from Node `crypto.randomInt` |
+| Forced first-login change | New/reset accounts carry `must_change_password`; `requireAdmin()` redirects them to `/admin/change-password`; `/admin/change-password` uses `getSession()` directly to avoid a loop |
+| Admin lockout / rogue self-changes | Self-action block, bootstrap-manager (lowest-id manager) protection, last-active-manager rule, doctor-role requires existing doctor link; temp password shown once and never written to audit/logs/URL |
+| Repudiation / traceability | Append-only `audit_logs` for auth events, staff changes, appointment/queue, doctor/department/schedule and notification actions; viewer is manager-only (`audit:read`) |
 | User enumeration | Generic "barua pepe au neno la siri si sahihi" error; scrypt always runs (dummy hash for unknown emails) |
-| Brute force / spam | In-memory fixed-window limiter (`lib/rate-limit.ts`): login 5/15 min per IP+email + 30/15 min per IP, booking 30/10 min per IP |
+| Brute force / spam | In-memory fixed-window limiter (`lib/rate-limit.ts`): login 5/15 min per IP+email + 30/15 min per IP, password change 5/15 min per account, booking 30/10 min per IP |
 | Secrets | `.env` git-ignored + `.dockerignore`; `AUTH_SECRET` mandatory (≥32 chars) in production — throws instead of dev fallback; gateway keys server-side only |
 | Production defaults | No default passwords in production (`ADMIN_PASSWORD` required; demo staff only if their passwords are set); demo login hints hidden in prod unless `SHOW_DEMO_CREDENTIALS=true` |
 | Privacy on public pages | Landing shows "Zainab M." instead of full name; ticket masks phone (`+25571 ••• 222`); admin pages `Cache-Control: no-store` |
 
-**Gaps I will name before they do:** rate limiter is in-memory per instance (needs Redis for global limits on serverless), no account lockout, no staff-management UI (accounts are seeded from env — no create/disable/role-change screen), no audit log, no password change UI, CSP needs `'unsafe-inline'` for Next's inline scripts, public ticket relies on reference secrecy (no extra PIN), inline notification dispatch without retry backoff.
+**Gaps I will name before they do:** rate limiter is in-memory per instance (needs Redis for global limits on serverless), no persistent account lockout, no MFA/SSO, no email-based self-service reset (manager hands over the temp password out-of-band), audit table is append-only by app convention not tamper-evident (no hash chaining), `getSession()` does a primary-DB lookup per request (auth always reads the primary, not the replica), CSP needs `'unsafe-inline'` for Next's inline scripts, public ticket relies on reference secrecy (no extra PIN), inline notification dispatch without retry backoff.
 
 ---
 
@@ -329,7 +365,7 @@ Connection (`server/db/connection.ts`): lazy promise cached on `globalThis.__tib
 
 ### Next.js / React
 1. **Why Server Components?** Default render on server, direct DB access, secrets stay server-side, zero JS for static parts. Client components only where state/events exist.
-2. **Which components are client here?** `BookingWizard`, `TrackForm`, `AutoRefresh`, `SubmitButton`, `LoginForm`, `AdminNav`. Everything else (pages, layouts, cards, ticket) is server.
+2. **Which components are client here?** `BookingWizard`, `TrackForm`, `AutoRefresh`, `SubmitButton`, `LoginForm`, `AdminNav`, `ChangePasswordForm`, `ResetPasswordButton`. Everything else (pages, layouts, cards, ticket) is server.
 3. **How does a client component call the server?** Imported Server Action (`"use server"`); Next creates a POST endpoint; callable directly from `onClick`/`useEffect`.
 4. **Server Action vs API route?** Actions colocate auth/validation and are typed; API routes here only for `/api/health` and the CSV download (a GET file response suits a route handler). For third-party clients I'd expose `route.ts` handlers wrapping the same repositories.
 5. **Why `force-dynamic`?** Queue/status/appointments are live; static prerender would be wrong. Trade-off: no caching. Could selectively cache landing stats later.
@@ -370,22 +406,27 @@ Connection (`server/db/connection.ts`): lazy promise cached on `globalThis.__tib
 36. **How do notifications work?** Outbox table written after commit (so a failed send never rolls back a booking); `dispatchNotification` calls WhatsApp Cloud API or Beem SMS with 8 s timeout; missing keys → stays `queued`; provider error → `failed` with error text; admin can retry; next step is a background worker with backoff.
 
 ### Auth / security / RBAC
-37. **Walk through login.** Email normalised → `findAdminByEmail` (returns role + doctor_id) → scrypt verify with `timingSafeEqual` → HMAC-signed token carrying role/doctorId → HttpOnly cookie → redirect `/admin`.
-38. **How is `/admin` protected?** Guarded layout + per-action `requirePermission()`; verified unauthenticated request returns 307 to `/admin/login`.
-39. **How does RBAC work?** Three roles, four permissions in `ROLE_PERMISSIONS`; `AdminNav` hides links; pages call `requirePermission`; actions re-check; doctors are scoped via `scopeDoctorId` on lists, stats, queue, CSV and status updates (ownership check). Reception lacks `staff:manage`; doctors lack `notifications:manage` and staff CRUD.
+37. **Walk through login.** Rate-limit check → email normalised → `findAdminByEmail` → scrypt verify with `timingSafeEqual` (dummy hash when email unknown) → inactive account blocked → `session_version` + `must_change_password` read → HMAC-signed token carrying id/email/name/role/doctorId/`sv`/exp → HttpOnly cookie → `touchAdminLogin` + audit `auth.login` → redirect `/admin` (or `/admin/change-password` if flagged).
+38. **How is `/admin` protected?** Guarded layout `requireAdmin()` (which redirects forced-change users) + per-action `requirePermission()`; verified unauthenticated request returns 307 to `/admin/login`.
+39. **How does RBAC work?** Three roles, six permissions in `ROLE_PERMISSIONS`; `AdminNav` hides links; pages call `requirePermission`; actions re-check; doctors are scoped via `scopeDoctorId` on lists, stats, queue, CSV and status updates (ownership check). Reception lacks `staff:manage`, `users:manage`, `audit:read`; doctors lack `notifications:manage`, staff CRUD, users and audit.
 40. **Could a doctor forge a request for another doctor's appointment?** `updateStatusAction` loads the appointment and compares `doctor_id` with `session.doctorId`; list/queue/export queries all bind the scoped `doctorId` server-side; the `doctorId` query param is ignored for doctor sessions (`scope ?? requested`).
-41. **Cookie signed not encrypted — problem?** Payload only carries id/email/name/role/doctorId/exp, no secrets; signature prevents tampering; not readable by JS. Could use JWT lib but this is the same concept (HMAC JWT without header).
-42. **Why no middleware?** No DB access at edge; kept auth next to actions; Next 16 renamed middleware to `proxy.ts` and I'd add it only for cheap redirects/headers.
-43. **Logout?** `logoutAction` deletes cookie + redirect.
+41. **Cookie signed not encrypted — problem?** Payload only carries id/email/name/role/doctorId/`sv`/exp, no secrets; signature prevents tampering; not readable by JS. And it isn't trusted blindly: `getSession()` re-reads the account row on every request and rejects it if the account is missing, inactive, or `session_version !== sv` — so role/name/doctorId come from the DB, not the cookie.
+42. **Why no middleware?** No DB access at edge (and `getSession()` now needs the DB); kept auth next to actions; Next 16 renamed middleware to `proxy.ts` and I'd add it only for cheap redirects/headers.
+43. **Logout?** `logoutAction` deletes the cookie, audits `auth.logout` and redirects.
 44. **Why scrypt over bcrypt/argon2?** Built into Node crypto, no native module; memory-hard and recommended. bcrypt/argon2 are fine alternatives if available.
-45. **Rate limiting?** Missing; next step per-IP/email counter (in-memory for single node, Redis for multi).
+45. **Rate limiting?** Implemented in-memory fixed-window (`lib/rate-limit.ts`): login 5/15 min per IP+email and 30/15 min per IP, password change 5/15 min per account, booking 30/10 min per IP. Limitation: per-instance memory — production multi-instance needs Redis; no persistent account lockout yet.
 
 ### Product / deployment
 46. **Why Kiswahili-first?** Target users are Tanzanian patients; dates use `"sw"` locale; docs stay English for engineering.
 47. **How deploy?** `npm run build` (standalone) → Dockerfile (node:24-alpine, non-root, `/app/data` volume, PORT 3000) on Render/Railway/Fly/VPS with SQLite; or Vercel/serverless with `DATABASE_URL` (Postgres) + optional `DATABASE_READ_URL`.
-48. **What would you improve first?** Automated tests (node:test for repos/validation with `:memory:` SQLite and a `poolFactory` for Postgres; Playwright E2E), rate limiting, numbered migrations, background worker for notifications, realtime SSE, partial unique index for cancellation, staff-management UI.
-49. **What are you unsure about?** Name a real gap honestly + plan (e.g., Postgres path hasn't been run against a live server here — verified by types/build/code review; no E2E tests; no rate limiting; queue number scoped per day not per doctor).
+48. **What would you improve first?** Automated tests (node:test for repos/validation with `:memory:` SQLite and a `poolFactory` for Postgres; Playwright E2E), MFA + persistent lockout, Redis-backed rate limits, numbered migrations, background worker for notifications, realtime SSE, partial unique index for cancellation, tamper-evident audit (hash chain).
+49. **What are you unsure about?** Name a real gap honestly + plan (e.g., Postgres path hasn't been run against a live server here — verified by types/build/code review; no E2E tests; rate limits are per-instance in memory; audit log is not tamper-evident; queue number scoped per day not per doctor).
 50. **How would you scale to many clinics?** Postgres + tenant scoping (`clinic_id`), pooled connections + read replicas, SSE/push for queues, cache read-heavy landing stats, background jobs for notifications, per-clinic config.
+51. **What can a system admin do here?** Create/edit staff accounts, assign roles (doctor linked to a doctor record), activate/deactivate accounts, reset passwords (one-time temp password + forced change), revoke all sessions of a user, change their own password, and read the audit log. They still can't reset their own password via the users screen or demote/deactivate the bootstrap manager — guardrails against lockout.
+52. **How do you revoke a stateless cookie session?** `session_version` counter in `admin_users`; the signed token carries `sv`; `getSession()` compares token `sv` to the DB row and also checks `is_active`. Bumping `sv` (reset, password change, role change, revoke, deactivate) invalidates every existing token at once. Trade-off: one indexed PK lookup per request — fine at clinic scale; alternative is a session table/Redis when scale demands it.
+53. **How does the temporary password flow work?** `generateTemporaryPassword()` (12 chars, `crypto.randomInt`, guaranteed letter+digit) → only scrypt hash stored; `must_change_password = 1`, `session_version + 1`; plaintext returned once in the action state for the manager to copy. User logs in → `loginAction`/`requireAdmin` redirects to `/admin/change-password` → current-password check + policy → flag cleared + `sv` bumped + cookie reissued. Temp password never goes to audit metadata, URL, logs or DB.
+54. **How do you stop an admin locking everyone out?** Self-protection (no self deactivate/demote/reset/revoke from `/admin/users`), the bootstrap manager (lowest-id manager) can't be deactivated or demoted, the last active manager can't be removed, doctor role needs a valid linked doctor. Own password changes still go through `/admin/change-password`.
+55. **How is the audit trail built?** Append-only `audit_logs` table; `recordAudit()` / `auditSession()` inserts actor (id/email/role), action, target, summary, JSON metadata and IP; wrapped in try/catch so auditing never breaks the business action. Actions are namespaced (`auth.*`, `user.*`, `appointment.*`, `queue.*`, `doctor.*`, `department.*`, `notification.*`); `/admin/audit` filters by prefix. Honest limit: not cryptographically tamper-evident — hash chaining/external shipping is the next step.
 
 ### Behavioural framing
 Use **Situation → Action → Result → Lesson**, 60–90 s. Never be defensive about choices: "I considered X; chose Y because Z; here's the trade-off and how I'd migrate."
@@ -400,8 +441,10 @@ Use **Situation → Action → Result → Lesson**, 60–90 s. Never be defensiv
 - Cancelled appointments keep the slot occupied (unique constraint).
 - Queue number is per day across the clinic, not per doctor.
 - Polling (15 s), not realtime push.
-- No rate limiting / lockout — *now fixed*: login and booking are throttled in memory per instance; still no account lockout and limits are not shared across serverless instances.
-- No password-change UI / audit log / staff-management UI: accounts (manager, reception, doctor) are seeded from env; changing roles means SQL or a new page.
+- Rate limiting is in-memory per instance (`lib/rate-limit.ts`: login, password change, booking) — not shared across serverless instances; no persistent account lockout or MFA yet.
+- Admin accounts can be managed in-app (`/admin/users`, password reset + forced change, session revocation, audit at `/admin/audit`); the audit log is append-only by convention, not tamper-evident, and has no automatic retention/pruning.
+- The temporary password is displayed once to the manager — there is no email/SMS delivery or self-service "forgot password" flow yet.
+- `getSession()` performs a primary-database lookup on every authenticated request (auth never reads from the replica).
 - Notifications are dispatched inline (best-effort, 8 s timeout) with no background worker or retry backoff.
 - Schedules are weekly only — no date-specific holidays/leave.
 - CSP requires `'unsafe-inline'` for Next's inline scripts (external scripts/framing still blocked).
@@ -420,18 +463,19 @@ Use **Situation → Action → Result → Lesson**, 60–90 s. Never be defensiv
 - Per-doctor weekday schedules and day-off handling.
 - Role-based access (manager / reception / doctor) with doctor-scoped data.
 - Postgres adapter with optional read replicas.
+- System-admin capabilities: `/admin/users` (create/edit/activate/deactivate staff), one-time temp password resets with forced change, session revocation via `session_version`, self-service `/admin/change-password`, and the `/admin/audit` trail.
 
 **Phase 1 — robustness**
 1. Automated tests: `node:test` for dates/validation/repositories (in-memory SQLite via `DATABASE_PATH=:memory:`) + `poolFactory` Postgres tests + Playwright E2E for booking and admin queue.
 2. Numbered migrations with `schema_version` table.
-3. Rate limiting on login and booking; account lockout.
+3. MFA (TOTP), persistent account lockout, Redis-backed rate limits; email/SMS delivery of reset links.
 4. Background worker/cron for notification retries with backoff.
 5. Fix cancelled-slot handling: partial unique index `WHERE status NOT IN ('cancelled')` + free cancelled times.
 6. Finish Swahili/English consistency in action notices; centralise strings.
 
 **Phase 2 — product depth**
 7. Date-specific leave/holidays on top of weekly schedules; variable slot lengths.
-8. Staff-management UI: create/disable accounts, change role, change password; audit log.
+8. Tamper-evident audit (hash chaining / external log shipping) + audit export and retention policy; optional session table/Redis for revocation at scale.
 9. True realtime with SSE (Server-Sent Events) or WebSocket for queue/ticket; fallback polling.
 10. Patient lookup by phone + reference recovery; optional patient accounts.
 11. Waiting-time analytics with charts.
@@ -448,10 +492,10 @@ Use **Situation → Action → Result → Lesson**, 60–90 s. Never be defensiv
 ## 13. Pre-interview checklist
 
 - [ ] `npm run db:reset` → `npm run dev -- -p 3200` → login works (all 3 roles).
-- [ ] Open tabs: `/`, `/book`, `/admin/login`, `/admin/queue`, `/admin/appointments`, `/admin/doctors`, `/admin/notifications`.
+- [ ] Open tabs: `/`, `/book`, `/admin/login`, `/admin/queue`, `/admin/appointments`, `/admin/doctors`, `/admin/notifications`, `/admin/users`, `/admin/audit`.
 - [ ] One appointment booked end-to-end earlier so you have a reference to show.
 - [ ] `npm run build` green (mention it).
-- [ ] Remember: 10 slot times, 14 days, Sundays closed, per-doctor weekday schedules, 3 roles, 4 permissions, 7 tables, 12 h session, queue refresh 15 s.
+- [ ] Remember: 10 slot times, 14 days, Sundays closed, per-doctor weekday schedules, 3 roles, 6 permissions, 8 tables, 12 h session, temp password 12 chars, queue refresh 15 s.
 - [ ] One honest limitation + one planned fix ready for every choice you defend.
 - [ ] Repo link: https://github.com/KINGSAMDEKL/tiba-health
 
@@ -464,8 +508,8 @@ Use **Situation → Action → Result → Lesson**, 60–90 s. Never be defensiv
 | Domain config, statuses, transitions, labels, slots, weekdays | `src/lib/constants.ts` |
 | Dates, slots, weekdays, clinic timezone | `src/lib/dates.ts` |
 | Roles, permissions, role labels | `src/lib/roles.ts` |
-| Validation rules | `src/lib/validation.ts` |
-| Password hashing | `src/lib/password.ts` |
+| Validation rules incl. `validatePassword`, `validateAdminUser` | `src/lib/validation.ts` |
+| Password hashing + `generateTemporaryPassword` | `src/lib/password.ts` |
 | Ticket reference generator | `src/lib/reference.ts` |
 | CSV building + injection guard | `src/lib/csv.ts` |
 | Notification messages/labels | `src/lib/notifications.ts` |
@@ -479,7 +523,10 @@ Use **Situation → Action → Result → Lesson**, 60–90 s. Never be defensiv
 | Per-doctor schedules | `src/server/repositories/schedules.ts` |
 | Doctors / departments SQL | `src/server/repositories/doctors.ts`, `departments.ts` |
 | Outbox repository / dispatcher | `src/server/repositories/notifications.ts`, `src/server/notifications/dispatch.ts` |
-| Auth actions | `src/server/actions/auth.ts` |
+| Auth actions (login, change password, logout) | `src/server/actions/auth.ts` |
+| Staff account actions + guardrails (create/update/toggle/reset/revoke) | `src/server/actions/users.ts` |
+| Admin users SQL repo | `src/server/repositories/adminUsers.ts` |
+| Audit trail repo (`recordAudit`, `auditSession`, `listAuditLogs`) | `src/server/repositories/auditLogs.ts` |
 | Booking actions (availability + create) | `src/server/actions/booking.ts` |
 | Queue / status actions | `src/server/actions/appointments.ts` |
 | Doctors / departments / schedule actions | `src/server/actions/doctors.ts`, `departments.ts` |
@@ -490,6 +537,10 @@ Use **Situation → Action → Result → Lesson**, 60–90 s. Never be defensiv
 | Admin guard layout | `src/app/admin/(panel)/layout.tsx` |
 | Admin nav (permission-filtered) | `src/components/admin/AdminNav.tsx` |
 | Login page (demo box) | `src/app/admin/login/page.tsx` |
+| Staff accounts page | `src/app/admin/(panel)/users/page.tsx` |
+| Audit trail page | `src/app/admin/(panel)/audit/page.tsx` |
+| Change-password page + form | `src/app/admin/change-password/page.tsx`, `src/components/admin/ChangePasswordForm.tsx` |
+| Reset-password button (one-time temp password) | `src/components/admin/ResetPasswordButton.tsx` |
 | Booking page data load | `src/app/book/page.tsx` |
 | Public landing page | `src/app/page.tsx` |
 | Ticket page | `src/app/appointments/[reference]/page.tsx` |

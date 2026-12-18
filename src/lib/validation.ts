@@ -1,5 +1,7 @@
 // Validation layer: every mutation passes through one of these parsers on the server.
 
+import { isRole, type Role } from "./roles";
+
 export type Validated<T> = { ok: true; value: T } | { ok: false; error: string };
 
 export type PatientInput = {
@@ -101,4 +103,55 @@ export function validateIdara(raw: {
     return { ok: false, error: "Maelezo yawe na herufi 240 au chini." };
   }
   return { ok: true, value: { name, slug, description } };
+}
+
+// Password policy used for staff account creation and password changes.
+export function validatePassword(password: unknown): Validated<string> {
+  const value = typeof password === "string" ? password : "";
+  if (value.length < 8 || value.length > 72) {
+    return { ok: false, error: "Neno la siri liwe na herufi 8-72." };
+  }
+  if (!/[A-Za-z]/.test(value) || !/[0-9]/.test(value)) {
+    return { ok: false, error: "Neno la siri lihitaji angalau herufi moja na namba moja." };
+  }
+  return { ok: true, value };
+}
+
+export type AdminUserInput = {
+  email: string;
+  name: string;
+  role: Role;
+  doctorId: number | null;
+};
+
+export function validateAdminUser(raw: {
+  email: unknown;
+  name: unknown;
+  role: unknown;
+  doctorId?: unknown;
+}): Validated<AdminUserInput> {
+  const email = typeof raw.email === "string" ? raw.email.trim().toLowerCase() : "";
+  const name = typeof raw.name === "string" ? raw.name.trim().replace(/\s+/g, " ") : "";
+  const role = raw.role;
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) {
+    return { ok: false, error: "Tafadhali weka barua pepe sahihi." };
+  }
+  if (name.length < 2 || name.length > 80) {
+    return { ok: false, error: "Jina la mtumishi liwe na herufi 2-80." };
+  }
+  if (!isRole(role)) {
+    return { ok: false, error: "Jukumu si sahihi." };
+  }
+
+  let doctorId: number | null = null;
+  if (role === "doctor") {
+    const parsed = Number(raw.doctorId);
+    if (!Number.isInteger(parsed) || parsed <= 0) {
+      return { ok: false, error: "Chagua daktari anayehusiana na akaunti ya daktari." };
+    }
+    doctorId = parsed;
+  }
+
+  return { ok: true, value: { email, name, role, doctorId } };
 }

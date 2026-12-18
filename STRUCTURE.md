@@ -39,6 +39,7 @@ tiba/
    │  │     └─ page.tsx       # Ticket, timeline, live queue position
    │  ├─ admin/
    │  │  ├─ login/page.tsx    # Public sign-in screen (redirects if already signed in)
+   │  │  ├─ change-password/page.tsx # Forced/voluntary password change (uses getSession())
    │  │  └─ (panel)/          # Route group — everything inside requires a session
    │  │     ├─ layout.tsx     # requireAdmin() + <AdminShell role=…>
    │  │     ├─ page.tsx       # Dashboard: KPIs, today's queue, department breakdown (scoped)
@@ -46,7 +47,9 @@ tiba/
    │  │     ├─ queue/page.tsx         # Live board: call next, waiting, expected (doctor-scoped)
    │  │     ├─ doctors/page.tsx       # CRUD + per-doctor weekly schedule matrix (manager)
    │  │     ├─ departments/page.tsx   # CRUD (manager)
-   │  │     └─ notifications/page.tsx # Ujumbe outbox: gateway status, list, retry (reception+)
+   │  │     ├─ notifications/page.tsx # Ujumbe outbox: gateway status, list, retry (reception+)
+   │  │     ├─ users/page.tsx         # Staff accounts: create/edit/role/reset/toggle/revoke (manager)
+   │  │     └─ audit/page.tsx         # Audit trail viewer with category filter (manager)
    │  └─ api/
    │     ├─ health/route.ts   # GET /api/health — SELECT 1 + active dialect
    │     └─ admin/
@@ -61,9 +64,11 @@ tiba/
    │  ├─ booking/
    │  │  └─ BookingWizard.tsx # "use client" — 4-step state machine, slots, day-off message
    │  ├─ admin/
-   │  │  ├─ AdminShell.tsx    # Sidebar layout + role badge + sign-out form
+   │  │  ├─ AdminShell.tsx    # Sidebar layout + role badge + sign-out + change-password link
    │  │  ├─ AdminNav.tsx      # "use client" — active link + permission-filtered items
-   │  │  └─ LoginForm.tsx     # "use client" — useActionState(loginAction)
+   │  │  ├─ LoginForm.tsx     # "use client" — useActionState(loginAction)
+   │  │  ├─ ChangePasswordForm.tsx # "use client" — useActionState(changePasswordAction)
+   │  │  └─ ResetPasswordButton.tsx # "use client" — shows one-time temp password returned by action
    │  └─ site/
    │     ├─ SiteHeader.tsx    # Public header + track box + CTA
    │     └─ SiteFooter.tsx    # Public footer
@@ -72,10 +77,10 @@ tiba/
    │  ├─ dates.ts             # clinicToday(), bookableDates(), weekdayOf(), isSlotInPast(), utcNow()
    │  ├─ roles.ts             # Role type, ROLE_META, PERMISSIONS, ROLE_PERMISSIONS, hasPermission
    │  ├─ rate-limit.ts        # In-memory fixed-window limiter + clientIp() for login/booking
-   │  ├─ validation.ts        # validatePatient / validateDoctor / validateIdara
-   │  ├─ password.ts          # scrypt hash + verify
-   │  ├─ auth.ts              # Session sign/verify, cookie helpers, requireAdmin(),
-   │  │                       #   requirePermission(), requireRole(), scopeDoctorId()
+   │  ├─ validation.ts        # validatePatient / validateDoctor / validateIdara / validatePassword / validateAdminUser
+   │  ├─ password.ts          # scrypt hash + verify + generateTemporaryPassword
+   │  ├─ auth.ts              # Session sign/verify, DB-backed getSession() (active flag, session_version),
+   │  │                       #   cookie helpers, requireAdmin()/requirePermission()/requireRole(), scopeDoctorId()
    │  ├─ csv.ts               # csvCell (injection guard + RFC 4180) and toCsv (BOM + CRLF)
    │  ├─ notifications.ts     # Channels, status messages, phone normalisation, labels
    │  ├─ reference.ts         # "TB-XXXXXX" generator
@@ -89,9 +94,10 @@ tiba/
       │  ├─ defaults.ts       # Default schedule insertion helpers
       │  ├─ connection.ts     # Lazy init, engine selection, primary/read pools, query API
       │  ├─ seed.ts           # Idempotent demo data (departments, doctors, schedules, staff, appts)
-      │  └─ migrate.ts        # In-place upgrades (doctor_id column, role rename, schedule backfill)
+      │  └─ migrate.ts        # In-place upgrades (doctor_id + account-security columns, role rename, schedule backfill)
       ├─ repositories/        # DATA ACCESS — the only files that write SQL
-      │  ├─ adminUsers.ts     # findByEmail (returns role + doctor_id)
+      │  ├─ adminUsers.ts     # find/list/create/update/toggle/reset/change password/revoke/version/touch login
+      │  ├─ auditLogs.ts      # recordAudit(), auditSession(), listAuditLogs() — append-only trail
       │  ├─ departments.ts    # list/get/create/update/toggle/delete + guards
       │  ├─ doctors.ts        # list/get/create/update/toggle/delete + guards
       │  ├─ schedules.ts      # normalizeSlots, getDoctorSchedule, getDoctorSlotsForDate, replace
@@ -100,7 +106,9 @@ tiba/
       ├─ notifications/
       │  └─ dispatch.ts       # WhatsApp Cloud API / Beem SMS, gatewayStatus, notifyAppointment
       └─ actions/             # MUTATIONS — "use server" entry points
-         ├─ auth.ts           # loginAction, logoutAction (session carries role + doctorId)
+         ├─ auth.ts           # loginAction, changePasswordAction, logoutAction (+ audit hooks)
+         ├─ users.ts          # createUserAction, updateUserAction, toggleUserActiveAction,
+         │                    #   resetUserPasswordAction, revokeUserSessionsAction (+ guardrails)
          ├─ booking.ts        # getAvailabilityAction (schedule-aware), createBookingAction
          ├─ appointments.ts   # updateStatusAction, callNextAction (permission + doctor scope)
          ├─ doctors.ts        # CRUD + updateDoctorScheduleAction (manager only)
@@ -131,7 +139,8 @@ lib/ (auth, dates, roles, validation) is used by actions/repositories; it never 
    (`lib/validation.ts`), call one or more repositories, decide the UI response (`{ ok, error }` or
    redirect), trigger notifications, and `revalidatePath`.
 5. **`lib/` knows nothing about HTTP or React** (except `auth.ts`, which reads `next/headers`
-   cookies by design; and `dates.ts`, which is client-safe and also imported by the wizard).
+   cookies and imports the `adminUsers` repository to validate each session against the account row;
+   and `dates.ts`, which is client-safe and also imported by the wizard).
 6. **Constants are the single source of truth**: adding a status means editing `constants.ts`
    (type, label/pill, transitions) and the corresponding SQL `CHECK` constraint. Permissions live
    only in `lib/roles.ts`. The clinic profile (name, tagline, contact, hours, timezone, booking
@@ -145,7 +154,8 @@ lib/ (auth, dates, roles, validation) is used by actions/repositories; it never 
 
 - `app` → `server/*`, `lib`, `components`
 - `server/actions` → `server/repositories`, `server/notifications`, `lib`
-- `server/repositories` → `server/db`, `lib/constants`, `lib/dates`
+- `server/repositories` → `server/db`, `lib/constants`, `lib/dates`, `lib/rate-limit` (audit IP helper)
+- `lib/auth.ts` → `server/repositories/adminUsers` (session version check; server-only module)
 - `server/db` → `node:sqlite`, `pg` (Postgres driver selected when `DATABASE_URL` is set), `lib/*`
 - `components` → `lib`, `server/actions` (client calls), other components
 
@@ -187,9 +197,10 @@ There are no cycles: `app` is the only layer that knows about all the others.
    with varied weekly schedules, 15 appointments around today, then `ensureDemoStaff()` creates the
    three demo accounts from env (`ADMIN_*` manager, `RECEPTION_*` reception, `DOCTOR_*` doctor linked
    to the first doctor) with scrypt-hashed passwords.
-6. `migrateDatabase()` upgrades databases created by earlier versions: adds `admin_users.doctor_id`
-   when missing (SQLite), maps the legacy `admin` role to `manager`, and backfills default
-   schedules once (marker `schedules_backfilled_v1` in `schema_meta`).
+6. `migrateDatabase()` upgrades databases created by earlier versions: adds `admin_users.doctor_id`,
+   `is_active`, `must_change_password`, `session_version` and `last_login_at` when missing, maps the
+   legacy `admin` role to `manager`, and backfills default schedules once (marker
+   `schedules_backfilled_v1` in `schema_meta`). `audit_logs` is created by the idempotent schema DDL.
 7. `npm run db:reset` deletes `data/`; the next request recreates and reseeds with the demo
    schedule variations.
 
@@ -241,5 +252,6 @@ No other layer needs to change — that is the benefit of the boundaries above.
 | Pagination and CSV export | `listAppointmentsPage()` in `appointments.ts`, `src/app/api/admin/appointments/export/route.ts`, `src/lib/csv.ts` |
 | Notifications | `src/server/notifications/dispatch.ts`, `src/server/repositories/notifications.ts` |
 | How auth works | `src/lib/password.ts`, `src/lib/auth.ts`, `src/server/actions/auth.ts` |
+| Staff accounts, password resets, session revocation, audit | `src/server/actions/users.ts`, `src/app/admin/(panel)/users/page.tsx`, `src/server/repositories/auditLogs.ts`, `src/app/admin/(panel)/audit/page.tsx`, `src/app/admin/change-password/page.tsx` |
 | The database and engines | `src/server/db/connection.ts`, `sqlite.ts`, `postgres.ts`, `schema.ts`, `seed.ts`, `migrate.ts` |
 | Visual language | `src/lib/ui.ts` and any page under `src/app/` |

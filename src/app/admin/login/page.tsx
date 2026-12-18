@@ -12,7 +12,7 @@ export const metadata = { title: "Kuingia kwa watumishi" };
 
 export default async function AdminLoginPage() {
   const session = await getSession();
-  if (session) redirect("/admin");
+  if (session) redirect(session.mustChangePassword ? "/admin/change-password" : "/admin");
 
   // Demo login hints are shown in development by default. In production they
   // stay hidden unless SHOW_DEMO_CREDENTIALS=true is set explicitly (e.g. for
@@ -77,8 +77,8 @@ export default async function AdminLoginPage() {
                 ))}
               </dl>
               <p className="mt-2 text-brand-800/80">
-                Meneja: kila kitu. Mapokezi: miadi, foleni na ujumbe. Daktari: miadi na foleni
-                zake tu.
+                Meneja: kila kitu, akaunti za watumishi na kumbukumbu za ukaguzi. Mapokezi: miadi,
+                foleni na ujumbe. Daktari: miadi na foleni zake tu.
               </p>
             </div>
           )}

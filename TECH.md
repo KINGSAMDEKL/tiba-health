@@ -12,8 +12,9 @@ This document explains how the system is built and why. It is written to be read
 | Database (local) | SQLite through `node:sqlite` (built into Node 24+) | Prisma + SQLite, Drizzle | Zero native modules and no codegen/download; real SQL, constraints and transactions; default so the demo runs with `npm install` only |
 | Database (serverless) | PostgreSQL through `pg` when `DATABASE_URL` is set; optional `DATABASE_READ_URL` replica | Hosted BaaS client (Supabase JS), ORM | Same SQL runs on both engines via one `DbDriver` interface; `pg` is the only runtime dependency and is bundled with `transpilePackages` |
 | Data access | Hand-written repositories over a driver-agnostic `DbDriver` | ORM | Shows SQL competence; full control over transactions and indexes; repository layer never knows which engine is active |
-| Auth | `node:crypto` scrypt hashing + HMAC-SHA256 signed cookie carrying `role` and `doctorId` | NextAuth, JWT library, session table | Small surface, no dependency; demonstrates hashing, token signing, timing-safe compare, HttpOnly cookies |
-| Authorisation | Role + permission matrix in `src/lib/roles.ts` (`manager`, `reception`, `doctor`) | Row-level DB policies | Explicit, testable, enforced in layout, pages and every action; doctor scoping is a single helper (`scopeDoctorId`) |
+| Auth | `node:crypto` scrypt hashing + HMAC-SHA256 signed cookie carrying `role`, `doctorId` and `sv`; every request cross-checks the account row | NextAuth, JWT library, session table | Small surface, no dependency; demonstrates hashing, token signing, timing-safe compare, HttpOnly cookies, and session revocation via `session_version` without a session store |
+| Authorisation | Role + permission matrix in `src/lib/roles.ts` (`manager`, `reception`, `doctor`; six permissions incl. `users:manage` and `audit:read`) | Row-level DB policies | Explicit, testable, enforced in layout, pages and every action; doctor scoping is a single helper (`scopeDoctorId`); account administration has self-protection and last-manager guardrails |
+| Audit | Append-only `audit_logs` table + `recordAudit()` / `auditSession()` helper | External SIEM/log service | No dependency, survives serverless restarts (DB-backed), viewer at `/admin/audit`; logging failures never break the action |
 | Validation | Small server-side parsers (`src/lib/validation.ts`) | Zod | No extra install; same pattern (parse → typed result) |
 | Realtime-ish UI | `router.refresh()` on a 15 s interval | WebSockets / SSE | Stateless, works everywhere, good enough for a queue board; zero infrastructure |
 | Deploy | `output: "standalone"` + multi-stage Dockerfile for SQLite, or Vercel/serverless with Postgres | Vercel only | Same code supports a persistent SQLite volume on Render/Railway/Fly/VPS **and** serverless Postgres |
@@ -118,7 +119,11 @@ doctors 1───* appointments
                 UNIQUE(doctor_id, slot_key)
 
 admin_users: id, email UNIQUE, name, password_hash (scrypt salt:hash),
-             role CHECK('manager','reception','doctor'), doctor_id FK NULL, created_at
+             role CHECK('manager','reception','doctor'), doctor_id FK NULL,
+             is_active, must_change_password, session_version, last_login_at, created_at
+
+audit_logs: id, actor_id, actor_email, actor_role, action, target_type, target_id,
+            summary, metadata (JSON), ip, created_at — append-only, never updated
 
 notifications: id, appointment_id FK NOT NULL ON DELETE CASCADE,
                channel CHECK('whatsapp','sms'), recipient, message,
@@ -206,7 +211,8 @@ mapped, same TEXT UTC timestamps so application code needs no second code path).
   patient name; the ticket page (reachable by reference alone) masks the phone number
   (`+25571 ••• 222`); full patient details require an authenticated admin session.
 - **RBAC**: `ROLE_PERMISSIONS` in `src/lib/roles.ts` is the single source of truth.
-  - `manager`: `appointments:manage`, `queue:manage`, `staff:manage`, `notifications:manage`.
+  - `manager`: `appointments:manage`, `queue:manage`, `staff:manage`, `notifications:manage`,
+    `users:manage`, `audit:read`.
   - `reception`: `appointments:manage`, `queue:manage`, `notifications:manage`.
   - `doctor`: `appointments:manage`, `queue:manage` — and `scopeDoctorId(session)` returns
     `session.doctorId ?? -1`, forcing every list, dashboard aggregate, queue query, CSV export and
@@ -214,6 +220,32 @@ mapped, same TEXT UTC timestamps so application code needs no second code path).
   Enforcement happens in three layers: `AdminNav` hides links (`hasPermission`), pages call
   `requirePermission(...)` (redirects to `/admin` when lacking the permission), and every action
   re-checks the permission plus ownership. Unauthenticated `/admin/*` redirects to `/admin/login` (307).
+- **Sessions & account lifecycle**:
+  - The cookie payload is `{sub,email,name,role,doctorId,sv,exp}` signed with HMAC-SHA256. `sv` is the
+    account's `session_version`.
+  - `getSession()` verifies the signature **and** loads the account row on every request:
+    missing/`is_active = 0` → invalid; `session_version !== sv` → invalid; role/name/email/doctor link
+    are taken fresh from the row, and `must_change_password` is included in the session. This gives
+    instant revocation and immediate role changes while keeping the cookie stateless.
+  - `session_version` is incremented by password reset, role/doctor-link change, deactivation (and
+    reactivation), "Ondoa vikao" (revoke sessions) and self-service password change. `requireAdmin()`
+    redirects accounts with `must_change_password = 1` to `/admin/change-password` (which uses
+    `getSession()` directly to avoid a redirect loop).
+  - Password policy: 8–72 chars, at least one letter and one digit (`validatePassword`). Admin-created
+    accounts get `must_change_password = 1`; admin reset generates a 12-char unambiguous temporary
+    password via `crypto.randomInt`, stores only its scrypt hash, returns it once in the client action
+    state (never in a URL or audit row) and forces a change on next sign-in.
+  - Guardrails in `src/server/actions/users.ts`: cannot deactivate/demote/reset/revoke your own
+    account from `/admin/users`; the bootstrap (lowest-id) manager cannot be deactivated or demoted;
+    at least one active manager must always remain; doctor role requires an existing linked doctor.
+- **Audit trail**: `audit_logs` is written via `recordAudit()`/`auditSession()` (failure is logged to
+  the console but never breaks the action). Logged: `auth.login`, `auth.login_failed`,
+  `auth.login_blocked`, `auth.logout`, `auth.change_password`; `user.create/update/activate/
+  deactivate/reset_password/revoke_sessions`; `appointment.status`, `appointment.export`,
+  `queue.call_next`; `doctor.*` (incl. `doctor.schedule`); `department.*`; `notification.retry/
+  send_pending`. `/admin/audit` requires `audit:read`, shows actor, role, action, summary, target, IP
+  and clinic-local time, and filters by action prefix. Metadata never contains passwords or temporary
+  passwords.
 - **Input validation**: all mutations re-validate types, ranges and enumerations on the server.
   Public booking cannot choose arbitrary dates/times/doctors — every field is checked against
   server-side constants, the doctor's weekday schedule and DB state.
@@ -291,6 +323,9 @@ mapped, same TEXT UTC timestamps so application code needs no second code path).
   tracking by reference) always read the primary to avoid replication lag.
 - `force-dynamic` on data pages avoids stale build-time snapshots; admin/queue freshness matters
   more than static caching here.
+- `getSession()` does one indexed primary-key lookup (`admin_users.id`) per authenticated request to
+  enforce session versioning and fresh roles — negligible on SQLite and on Postgres (points at the
+  primary on purpose: read-after-write correctness matters more than replica offload for auth checks).
 - Live queue and ticket pages refresh via `router.refresh()` every 15 s, paused when the tab is
   hidden (`document.visibilityState`).
 - Appointment history is paginated in SQL (`COUNT(*)` + `LIMIT/OFFSET`) instead of loading everything;
@@ -344,7 +379,8 @@ mapped, same TEXT UTC timestamps so application code needs no second code path).
 | No rate limiting / lockout | Login and booking are throttled in memory per instance only; no account lockout | Shared store (Redis/Upstash) for global limits + lockout notifications |
 | CSP needs `'unsafe-inline'` for scripts | Inline-script XSS would not be blocked by CSP (React escaping is still the primary defence) | Nonce-based CSP via `proxy.ts` with `'strict-dynamic'` |
 | Public ticket relies on reference secrecy | Anyone who obtains the reference can view the ticket (phone masked, but name/reason visible) | Add phone last-4 verification or a signed per-ticket link |
-| No staff-management / audit-log UI | Accounts are seeded from env; role/password changes need SQL or redeploy | Admin users CRUD + password change + audit trail |
+| No staff-management / audit-log UI | ✅ Addressed — see §5 (`/admin/users`, `/admin/audit`, forced password change, session revocation) | Next: MFA, password history/expiry, audit hash chain or shipping to an external sink |
+| No MFA / persistent lockout | Login relies on password + per-instance rate limiting; a distributed attacker can spread attempts across instances | TOTP/WebAuthn for `manager` accounts + DB-backed failed-attempt counter with lockout |
 | Clinic profile and theme are compile-time config | Renaming or recolouring requires a code edit + redeploy (no admin UI) | Move `CLINIC` into a `settings` table + cache, and load `--brand-*` per tenant only if non-developers or multi-clinic branding need it; rejected for now to avoid runtime config lookups and theme flash |
 
 ## 13. Likely interview questions (short answers)
@@ -364,10 +400,30 @@ mapped, same TEXT UTC timestamps so application code needs no second code path).
   `DATABASE_READ_URL`; writes and read-after-write paths stay on the primary; no replica configured →
   falls back to primary transparently.
 - **How are sessions secured?** HMAC-signed payload, timing-safe compare, expiry, HttpOnly,
-  SameSite=Lax, Secure in production; server checks the session on every admin render and action.
-- **How does RBAC work?** Session carries `role` and `doctorId`; `ROLE_PERMISSIONS` maps roles to four
-  permissions; nav hides links, pages call `requirePermission`, actions re-check and doctors are
-  additionally scoped to their own rows via `scopeDoctorId`. Verified with forged requests.
+  SameSite=Lax, Secure in production; every admin render and action re-validates the cookie against
+  the account row (active flag, `session_version`, current role) so revocation is immediate.
+- **How do you revoke a stateless cookie?** The account row holds `session_version` (carried as `sv`
+  in the signed payload). Password reset, role change, deactivation, "revoke sessions" and password
+  change increment it; `getSession()` rejects cookies whose `sv` no longer matches. Role changes also
+  apply immediately because the role is read from the DB.
+- **What can the manager/system admin do?** Everything a clinic needs (`appointments:manage`,
+  `queue:manage`, `staff:manage`, `notifications:manage`) **plus** account administration
+  (`users:manage`): create staff accounts with roles and doctor links, change roles, reset passwords
+  (one-time temporary password + forced change), activate/deactivate, revoke sessions; and read the
+  audit trail (`audit:read`). Guardrails: no self-deactivate/demote/reset/revoke from the users page,
+  bootstrap (lowest-id) manager protected, last active manager protected.
+- **Why does a temporary password only appear once?** It is generated server-side, only the scrypt
+  hash is stored, and it is returned in the action state for the manager's current page render. It is
+  never placed in a URL, logs or the audit trail; the account must change it on first sign-in.
+- **How does RBAC work?** Session carries `role` and `doctorId` (refreshed from the DB each request);
+  `ROLE_PERMISSIONS` maps roles to six permissions; nav hides links, pages call `requirePermission`,
+  actions re-check and doctors are additionally scoped to their own rows via `scopeDoctorId`.
+  Verified with forged requests.
+- **How is the audit trail implemented?** Append-only `audit_logs(actor_id, actor_email, actor_role,
+  action, target_type, target_id, summary, metadata JSON, ip, created_at)` written by
+  `recordAudit()`/`auditSession()`; a write failure is logged but never breaks the action; viewer at
+  `/admin/audit` behind `audit:read` with category filters. It is best-effort application logging,
+  not a tamper-evident ledger (next step: hash chain or external sink).
 - **How do per-doctor schedules work?** `doctor_schedules(doctor_id, weekday, slots CSV)`;
   availability and booking both validate against the doctor's slots for that weekday; the admin
   matrix edits the schedule in a transaction; missing weekday = day off, Sunday closed for all.

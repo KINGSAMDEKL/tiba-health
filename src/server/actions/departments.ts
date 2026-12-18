@@ -11,6 +11,7 @@ import {
   setIdaraHai,
   updateIdara,
 } from "@/server/repositories/departments";
+import { auditSession } from "@/server/repositories/auditLogs";
 
 function backToIdaras(params: { notice?: string; error?: string }): never {
   const query = new URLSearchParams();
@@ -31,12 +32,13 @@ function isUniqueViolation(error: unknown): boolean {
 }
 
 export async function createIdaraAction(formData: FormData): Promise<void> {
-  await requirePermission("staff:manage");
+  const session = await requirePermission("staff:manage");
   const parsed = parseForm(formData);
   if (!parsed.ok) backToIdaras({ error: parsed.error });
 
+  let id: number;
   try {
-    await createIdara(parsed.value);
+    id = await createIdara(parsed.value);
   } catch (error) {
     if (isUniqueViolation(error)) backToIdaras({ error: "Idara yenye jina kama hili ipo tayari." });
     throw error;
@@ -44,11 +46,17 @@ export async function createIdaraAction(formData: FormData): Promise<void> {
   revalidatePath("/admin/departments");
   revalidatePath("/");
   revalidatePath("/book");
+  await auditSession(session, {
+    action: "department.create",
+    targetType: "department",
+    targetId: id,
+    summary: `Ameunda idara ${parsed.value.name}`,
+  });
   backToIdaras({ notice: `${parsed.value.name} department was created.` });
 }
 
 export async function updateIdaraAction(formData: FormData): Promise<void> {
-  await requirePermission("staff:manage");
+  const session = await requirePermission("staff:manage");
   const id = Number(formData.get("id"));
   if (!Number.isInteger(id) || !(await getIdara(id))) backToIdaras({ error: "Idara not found." });
 
@@ -64,11 +72,17 @@ export async function updateIdaraAction(formData: FormData): Promise<void> {
   revalidatePath("/admin/departments");
   revalidatePath("/");
   revalidatePath("/book");
+  await auditSession(session, {
+    action: "department.update",
+    targetType: "department",
+    targetId: id,
+    summary: `Amesasisha idara ${parsed.value.name}`,
+  });
   backToIdaras({ notice: "Idara updated." });
 }
 
 export async function toggleIdaraAction(formData: FormData): Promise<void> {
-  await requirePermission("staff:manage");
+  const session = await requirePermission("staff:manage");
   const id = Number(formData.get("id"));
   const department = Number.isInteger(id) ? await getIdara(id) : undefined;
   if (!department) backToIdaras({ error: "Idara not found." });
@@ -78,15 +92,22 @@ export async function toggleIdaraAction(formData: FormData): Promise<void> {
   revalidatePath("/admin/departments");
   revalidatePath("/");
   revalidatePath("/book");
+  await auditSession(session, {
+    action: nextHai ? "department.activate" : "department.deactivate",
+    targetType: "department",
+    targetId: id,
+    summary: `${nextHai ? "Amewasha" : "Amezima"} idara ${department.name}`,
+  });
   backToIdaras({
     notice: `${department.name} is now ${nextHai ? "active" : "inactive"}.`,
   });
 }
 
 export async function deleteIdaraAction(formData: FormData): Promise<void> {
-  await requirePermission("staff:manage");
+  const session = await requirePermission("staff:manage");
   const id = Number(formData.get("id"));
   if (!Number.isInteger(id)) backToIdaras({ error: "Idara not found." });
+  const department = await getIdara(id);
 
   try {
     await deleteIdara(id);
@@ -96,5 +117,11 @@ export async function deleteIdaraAction(formData: FormData): Promise<void> {
   revalidatePath("/admin/departments");
   revalidatePath("/");
   revalidatePath("/book");
+  await auditSession(session, {
+    action: "department.delete",
+    targetType: "department",
+    targetId: id,
+    summary: department ? `Amefuta idara ${department.name}` : `Amefuta idara #${id}`,
+  });
   backToIdaras({ notice: "Idara deleted." });
 }

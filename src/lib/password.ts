@@ -1,4 +1,4 @@
-import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomInt, scryptSync, timingSafeEqual } from "node:crypto";
 
 // Password hashing with scrypt (built into Node, no native dependencies).
 // Stored format: "<salt hex>:<derived key hex>"
@@ -22,4 +22,19 @@ export function verifyPassword(password: string, stored: string): boolean {
   const expected = Buffer.from(hash, "hex");
   const actual = scryptSync(password, salt, expected.length);
   return expected.length === actual.length && timingSafeEqual(expected, actual);
+}
+
+// Ambiguous characters (0/O, 1/l/I) are left out so the admin can read the
+// temporary password aloud or type it without confusion.
+const TEMP_PASSWORD_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+
+export function generateTemporaryPassword(length = 12): string {
+  let candidate = "";
+  do {
+    candidate = "";
+    for (let i = 0; i < length; i += 1) {
+      candidate += TEMP_PASSWORD_ALPHABET[randomInt(TEMP_PASSWORD_ALPHABET.length)];
+    }
+  } while (!/[A-Za-z]/.test(candidate) || !/[0-9]/.test(candidate));
+  return candidate;
 }

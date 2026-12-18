@@ -10,6 +10,7 @@ import {
   takeNextWaiting,
   updateAppointmentStatus,
 } from "@/server/repositories/appointments";
+import { auditSession } from "@/server/repositories/auditLogs";
 
 function revalidateAdmin(): void {
   revalidatePath("/admin");
@@ -38,6 +39,13 @@ export async function updateStatusAction(formData: FormData): Promise<void> {
   if (result.ok) {
     const updated = await getAppointmentById(id);
     if (updated) await notifyAppointment(updated, next);
+    await auditSession(session, {
+      action: "appointment.status",
+      targetType: "appointment",
+      targetId: id,
+      summary: `${appointment.reference}: ${appointment.status} -> ${next}`,
+      metadata: { reference: appointment.reference, from: appointment.status, to: next },
+    });
   }
   revalidateAdmin();
 }
@@ -54,6 +62,15 @@ export async function callNextAction(formData: FormData): Promise<void> {
   const doctorId = scope ?? parsedDoctorId;
 
   const called = await takeNextWaiting(clinicToday(), doctorId);
-  if (called) await notifyAppointment(called, "in_consultation");
+  if (called) {
+    await notifyAppointment(called, "in_consultation");
+    await auditSession(session, {
+      action: "queue.call_next",
+      targetType: "appointment",
+      targetId: called.id,
+      summary: `Foleni #${String(called.queue_number).padStart(2, "0")} (${called.reference}) imeitwa`,
+      metadata: { doctorId: doctorId ?? null },
+    });
+  }
   revalidateAdmin();
 }

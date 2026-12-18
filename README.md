@@ -45,12 +45,13 @@ Example once captured:
 
 | Role | Email | Password | Can do |
 | ---- | ----- | -------- | ------ |
-| Manager (Meneja) | `admin@tiba.health` | `Tiba@2026` | Everything: appointments, queue, notifications, doctors, departments |
+| Manager (Meneja) | `admin@tiba.health` | `Tiba@2026` | Everything: appointments, queue, notifications, doctors, departments, staff accounts (`/admin/users`) and audit log (`/admin/audit`) |
 | Reception (Mapokezi) | `mapokezi@tiba.health` | `Mapokezi@2026` | Appointments, live queue, notifications |
 | Doctor (Daktari) | `daktari@tiba.health` | `Daktari@2026` | Only their own appointments and queue (no notifications, no staff CRUD) |
 
 Seeded from `.env` (`ADMIN_*`, `RECEPTION_*`, `DOCTOR_*`). Change them before any real deployment.
 The doctor demo account is linked to the first doctor in the database (`admin_users.doctor_id`).
+Accounts created or reset from `/admin/users` must change their temporary password on first sign-in; roles, password resets and deactivations revoke existing sessions immediately.
 
 ---
 
@@ -63,8 +64,10 @@ The doctor demo account is linked to the first doctor in the database (`admin_us
 - **Tracking page** at `/appointments/<reference>` with a status timeline, live queue position ("2 patients ahead of you") and automatic refresh every 15 seconds.
 
 ### For clinic staff
-- **Email + password sign-in** with scrypt-hashed passwords and an HMAC-signed HttpOnly session cookie that carries the staff **role** (`manager`, `reception`, `doctor`) and, for doctors, their linked `doctor_id`.
-- **Role-based access control**: navigation items, pages and every Server Action check permissions (`appointments:manage`, `queue:manage`, `staff:manage`, `notifications:manage`). A doctor login is scoped to their own appointments, dashboard KPIs, queue board and CSV export — even forged requests cannot reach other doctors' rows.
+- **Email + password sign-in** with scrypt-hashed passwords and an HMAC-signed HttpOnly session cookie that carries the staff **role** (`manager`, `reception`, `doctor`), their linked `doctor_id` and a session version cross-checked against the account row on every request.
+- **Role-based access control**: navigation items, pages and every Server Action check permissions (`appointments:manage`, `queue:manage`, `staff:manage`, `notifications:manage`, `users:manage`, `audit:read`). A doctor login is scoped to their own appointments, dashboard KPIs, queue board and CSV export — even forged requests cannot reach other doctors' rows.
+- **Staff account management** (`/admin/users`, manager): create accounts with a role (and a linked doctor for doctor logins), edit name/email, change role, activate/deactivate, reset a password to a one-time temporary password, or force sign-out of all sessions. Guardrails prevent self-deactivation/self-demotion and protect the bootstrap (primary) manager and the last active manager. New/reset accounts must change their password on first sign-in (`/admin/change-password`, also available to any staff member from the sidebar).
+- **Audit trail** (`/admin/audit`, manager): append-only log of successful/failed/blocked logins, staff account changes, password changes, appointment status transitions, queue calls, doctor/department edits, notification retries and CSV exports — with actor, role, target, IP and timestamp, filterable by category.
 - **Overview dashboard**: today's KPIs (total, waiting, in consultation, completed), today's active queue, 30-day department breakdown, upcoming 7-day count.
 - **Appointments**: filter by date, status or free-text search; move appointments through a validated workflow (check in → start consultation → complete, cancel, no-show). Results are **paginated** (10 per page) and the filtered history can be downloaded as **CSV** (`/api/admin/appointments/export`, UTF-8 BOM, RFC 4180 quoting, CSV-injection guard, doctor-scoped).
 - **Live queue board**: "Call next patient", now-serving cards, checked-in waiting list, expected-today check-in table — auto-refreshes every 15 seconds.
@@ -162,7 +165,10 @@ Engineering highlights worth discussing in an interview:
 - **One storage interface, two engines**: repositories call an async `DbDriver` (`get/all/run/exec/transaction`). `DATABASE_URL` selects Postgres; otherwise SQLite. The Postgres driver rewrites `?` to `$n`, appends `RETURNING id`, and normalises PG error codes into the same messages (`UNIQUE constraint failed: …`) the UI already handles.
 - **Read replicas**: list, dashboard, queue and CSV reads go through `queryAllRead`/`queryOneRead` (replica pool when `DATABASE_READ_URL` is set); booking → ticket, notifications and status mutations read the primary so they never see stale data.
 - **Per-doctor schedules**: `doctor_schedules(doctor_id, weekday, slots)` with a `UNIQUE(doctor_id, weekday)`; availability and booking both re-read the doctor's slots for that weekday server-side. A one-time migration backfills defaults for existing doctors using a `schema_meta` marker.
-- **Role-based access control**: three roles (`manager`, `reception`, `doctor`) and four permissions in `src/lib/roles.ts`. Enforced in the nav, page guards (`requirePermission`), and every Server Action; doctors are scoped to `session.doctorId` at the query level.
+- **Role-based access control**: three roles (`manager`, `reception`, `doctor`) and six permissions in `src/lib/roles.ts`. Enforced in the nav, page guards (`requirePermission`), and every Server Action; doctors are scoped to `session.doctorId` at the query level.
+- **Session versioning without a session table**: the signed cookie carries `sv` (the account's `session_version`), and `getSession()` cross-checks the account row (exists, active, version matches) while reading role/name/doctor link fresh from the DB. Password resets, role changes, deactivation and "Ondoa vikao" bump the version and instantly invalidate every existing cookie; role changes also take effect on the very next request.
+- **System-admin guardrails**: `/admin/users` allows account lifecycle management with self-protection (cannot deactivate/demote/reset/revoke your own account from that page), protection of the bootstrap manager (lowest-id manager cannot be deactivated or demoted), a last-active-manager rule, and forced password change for created/reset accounts.
+- **Audit trail**: every sensitive action calls `auditSession()`/`recordAudit()` (append-only `audit_logs`; a logging failure never breaks the action). `/admin/audit` lists entries newest-first with category filters.
 - **No double-booking**: enforced by `UNIQUE(doctor_id, slot_key)` *and* a pre-check inside the booking transaction.
 - **Atomic queue numbers**: `MAX(queue_number)+1` for the day is computed inside a transaction, so concurrent bookings never share a ticket.
 - **Clinic-timezone time**: appointments are stored as clinic wall-clock strings; "today" and "now" are derived in `Africa/Dar_es_Salaam` with `Intl.DateTimeFormat`.
@@ -185,15 +191,16 @@ src/
 │  ├─ book/                   # Booking wizard page
 │  ├─ appointments/[reference]# Ticket + tracking
 │  ├─ admin/login/            # Public login
-│  ├─ admin/(panel)/          # Auth-guarded admin pages (layout + 6 pages)
+│  ├─ admin/change-password/  # Forced/voluntary password change (own session)
+│  ├─ admin/(panel)/          # Auth-guarded admin pages (layout + 8 pages)
 │  └─ api/                    # health probe + admin CSV export
 ├─ components/                # UI: booking wizard, admin shell, site chrome
 ├─ lib/                       # constants, dates, validation, password, auth, roles, csv, notifications, ui recipes
 └─ server/
    ├─ db/                     # driver interface, sqlite + postgres drivers, schema, seed, migrate, connection
-   ├─ repositories/           # SQL data access (appointments, schedules, doctors, departments, users, notifications)
+   ├─ repositories/           # SQL data access (appointments, schedules, doctors, departments, users, notifications, audit)
    ├─ notifications/          # outbox dispatcher + WhatsApp / SMS providers
-   └─ actions/                # Server Actions (booking, auth, appointments, notifications, doctors, departments)
+   └─ actions/                # Server Actions (booking, auth, appointments, notifications, doctors, departments, users)
 ```
 
 Full annotated tree and dependency rules: [STRUCTURE.md](STRUCTURE.md).
@@ -219,8 +226,10 @@ Important parameters live in exactly one place each:
 ## Security
 
 - **Passwords**: scrypt hashing with per-user random salt and `timingSafeEqual`; the login action always pays the scrypt cost (dummy hash for unknown emails) so response timing cannot reveal which accounts exist, and errors are identical for wrong email vs wrong password.
-- **Sessions**: stateless `HttpOnly`, `SameSite=Lax`, `Secure` (in production) cookie signed with HMAC-SHA256; signature checked with `timingSafeEqual`; 12-hour expiry; `AUTH_SECRET` is mandatory (≥32 chars) in production — the app fails closed instead of using a fallback secret.
-- **Authorisation (RBAC)**: three roles / four permissions in `src/lib/roles.ts`, enforced in the guarded layout, on every page (`requirePermission`) and re-checked inside every Server Action; doctor accounts are scoped to their own rows in lists, dashboard, queue, CSV export and status changes.
+- **Sessions**: stateless `HttpOnly`, `SameSite=Lax`, `Secure` (in production) cookie signed with HMAC-SHA256; signature checked with `timingSafeEqual`; 12-hour expiry; `AUTH_SECRET` is mandatory (≥32 chars) in production — the app fails closed instead of using a fallback secret. Each request cross-checks the account row (active flag, `session_version`, current role), so password resets, deactivation, role changes and forced sign-out revoke existing cookies immediately.
+- **Authorisation (RBAC)**: three roles / six permissions in `src/lib/roles.ts` (`appointments:manage`, `queue:manage`, `staff:manage`, `notifications:manage`, `users:manage`, `audit:read`), enforced in the guarded layout, on every page (`requirePermission`) and re-checked inside every Server Action; doctor accounts are scoped to their own rows in lists, dashboard, queue, CSV export and status changes.
+- **Account lifecycle**: password policy (8–72 chars, at least one letter and one digit) enforced on creation and change; new/reset accounts carry `must_change_password=1` and are redirected to `/admin/change-password` before anything else; temporary passwords are generated server-side with `crypto.randomInt` (unambiguous alphabet) and returned once in the response state (never put in a URL, never written to the audit log); reset/role-change/deactivate/revoke increment `session_version`; self-protection, primary-manager protection and last-active-manager rules prevent lockout.
+- **Audit trail**: append-only `audit_logs` table recorded via `auditSession()`/`recordAudit()` for logins (success/failed/blocked), logout, password changes, staff CRUD/reset/activate/deactivate/revoke, appointment status changes, queue calls, doctor/department/schedule edits, notification retries and CSV exports; `/admin/audit` is restricted to `audit:read` (manager) and its metadata never includes passwords or temporary passwords.
 - **Brute-force protection**: in-memory rate limiting on login (5 attempts / 15 min per IP+email, 30 / 15 min per IP) and on public booking (30 / 10 min per IP); responses do not reveal whether an email exists. Per-instance on serverless — use a shared store (Redis) for global limits.
 - **Input validation**: every mutation is parsed and validated server-side (types, ranges, enums, slot against the doctor's schedule); all SQL uses prepared statements with bound parameters and whitelisted sort directions; no `dangerouslySetInnerHTML`/`eval`.
 - **HTTP headers** (`next.config.ts`): Content-Security-Policy, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, HSTS in production, `X-Powered-By` disabled; admin pages and exports are `Cache-Control: no-store`.
@@ -229,7 +238,7 @@ Important parameters live in exactly one place each:
 - **Production defaults**: no default staff passwords in production (`ADMIN_PASSWORD` required, demo reception/doctor accounts only when their passwords are set); demo login hints are hidden in production unless `SHOW_DEMO_CREDENTIALS=true`.
 - **Secrets**: `.env` is git-ignored and excluded from Docker builds (`.dockerignore`); gateway keys stay server-side; the Docker image runs as a non-root user.
 
-Known limits (honest): rate limits are per instance, there is no staff-management/audit-log UI yet, the CSP needs `'unsafe-inline'` for Next's inline scripts, and the public ticket URL is protected only by the unguessable reference (no extra PIN).
+Known limits (honest): rate limits are per instance (no shared Redis store), there is no MFA/2FA, no persistent account-lockout counter, the audit log is append-only by repository convention (no hash chain/external shipping), the CSP needs `'unsafe-inline'` for Next's inline scripts, and the public ticket URL is protected only by the unguessable reference (no extra PIN).
 
 ---
 
@@ -316,7 +325,8 @@ The same queries run on SQLite locally and Postgres in production.
 - Notification outbox smoke-tested: queue check-in and "call next" each wrote a Kiswahili message to `notifications` (staying `queued` with "gateway haijawekwa" in demo mode) and `/admin/notifications` rendered it; "Tuma tena" re-ran the dispatcher.
 - Per-doctor schedules smoke-tested: fresh seed created weekday variations (e.g. one doctor off Monday, one off Saturday, one mornings only); existing databases backfill defaults once.
 - Pagination + CSV smoke-tested: 15 seeded appointments page as 2 pages of 10; `/api/admin/appointments/export` returns a 12-column CSV, 401 without a session, and only the doctor's own rows for a doctor login.
-- RBAC smoke-tested: manager reaches doctors/departments/notifications; reception is redirected from staff CRUD but reaches notifications; doctor is redirected from notifications/staff CRUD and sees only their own rows in dashboard, queue, appointments and CSV.
+- RBAC smoke-tested: manager reaches doctors/departments/notifications/users/audit; reception and doctor are redirected from staff CRUD, users and audit; doctor sees only their own rows in dashboard, queue, appointments and CSV.
+- System-admin flow tested end-to-end in production mode over real HTTP form posts: login sets a signed cookie; creating a reception account stores `must_change_password=1`; "Badilisha neno la siri" returns a 12-char temporary password once and bumps `session_version`; temp login lands on `/admin/change-password` and `/admin` redirects there until changed; changing the password re-issues a working cookie and revokes the old one (307 → `/admin/login`); deactivated accounts cannot log in; role change to doctor links `doctor_id` and bumps the session version; revoke sessions and activate/deactivate update rows; self-deactivation, self-demotion, primary-manager deactivation/demotion are rejected with error notices; failed logins and every action are recorded in `audit_logs` and shown on `/admin/audit`.
 - `GET /api/health` returns `{ "status": "ok", "database": "ok", "dialect": "sqlite" }`.
 - Postgres path runtime-tested in an in-memory Postgres (`pg-mem`): schema DDL, seed (5 departments,
   10 doctors, 57 schedule rows, 15 appointments, 3 staff accounts), migrations incl. the
@@ -340,8 +350,9 @@ All planned roadmap items are now implemented:
 - ✅ Paginated appointment history and CSV export (`/admin/appointments` + `/api/admin/appointments/export`)
 - ✅ Role-based access (manager vs reception vs doctor, doctor-scoped data)
 - ✅ Postgres adapter for serverless deployments and read replicas (`DATABASE_URL`, `DATABASE_READ_URL`)
+- ✅ System-admin capabilities: staff account management (`/admin/users`), admin-initiated password reset with forced change, session revocation, self-service password change and audit trail (`/admin/audit`)
 
-Next ideas: online payment for consultation fees, patient accounts with booking history, multi-branch clinics.
+Next ideas: MFA for managers, online payment for consultation fees, patient accounts with booking history, multi-branch clinics.
 
 ---
 

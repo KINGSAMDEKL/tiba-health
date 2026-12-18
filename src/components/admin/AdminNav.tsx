@@ -4,11 +4,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ActivityIcon,
+  AuditIcon,
   BuildingIcon,
   CalendarIcon,
   GridIcon,
   MessageIcon,
   StethoscopeIcon,
+  UsersIcon,
 } from "@/components/icons";
 import { hasPermission, type Permission, type Role } from "@/lib/roles";
 
@@ -37,6 +39,20 @@ const NAV_ITEMS = [
     icon: BuildingIcon,
     exact: false,
     permission: "staff:manage",
+  },
+  {
+    href: "/admin/users",
+    label: "Watumishi",
+    icon: UsersIcon,
+    exact: false,
+    permission: "users:manage",
+  },
+  {
+    href: "/admin/audit",
+    label: "Kumbukumbu",
+    icon: AuditIcon,
+    exact: false,
+    permission: "audit:read",
   },
 ] as const satisfies readonly {
   href: string;

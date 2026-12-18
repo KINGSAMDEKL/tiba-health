@@ -19,6 +19,7 @@ import {
   setDefaultDoctorSchedule,
   type WeekdaySchedule,
 } from "@/server/repositories/schedules";
+import { auditSession } from "@/server/repositories/auditLogs";
 
 function backToDoctors(params: { notice?: string; error?: string }): never {
   const query = new URLSearchParams();
@@ -50,7 +51,7 @@ function parseScheduleForm(formData: FormData): WeekdaySchedule[] {
 }
 
 export async function createDoctorAction(formData: FormData): Promise<void> {
-  await requirePermission("staff:manage");
+  const session = await requirePermission("staff:manage");
   const parsed = parseForm(formData);
   if (!parsed.ok) backToDoctors({ error: parsed.error });
   if (!(await getIdara(parsed.value.departmentId))) {
@@ -63,11 +64,17 @@ export async function createDoctorAction(formData: FormData): Promise<void> {
   revalidatePath("/admin/doctors");
   revalidatePath("/");
   revalidatePath("/book");
+  await auditSession(session, {
+    action: "doctor.create",
+    targetType: "doctor",
+    targetId: doctorId,
+    summary: `Ameongeza ${parsed.value.title} ${parsed.value.name} (${parsed.value.specialty})`,
+  });
   backToDoctors({ notice: `${parsed.value.title} ${parsed.value.name} ameongezwa kwenye timu.` });
 }
 
 export async function updateDoctorAction(formData: FormData): Promise<void> {
-  await requirePermission("staff:manage");
+  const session = await requirePermission("staff:manage");
   const id = Number(formData.get("id"));
   if (!Number.isInteger(id) || !(await getDoctor(id))) backToDoctors({ error: "Daktari hapatikani." });
 
@@ -81,24 +88,38 @@ export async function updateDoctorAction(formData: FormData): Promise<void> {
   revalidatePath("/admin/doctors");
   revalidatePath("/");
   revalidatePath("/book");
+  await auditSession(session, {
+    action: "doctor.update",
+    targetType: "doctor",
+    targetId: id,
+    summary: `Amesasisha ${parsed.value.title} ${parsed.value.name}`,
+  });
   backToDoctors({ notice: "Daktari amesasishwa." });
 }
 
 // Saves the per-doctor weekly schedule matrix (weekday x slot checkboxes).
 export async function updateDoctorScheduleAction(formData: FormData): Promise<void> {
-  await requirePermission("staff:manage");
+  const session = await requirePermission("staff:manage");
   const id = Number(formData.get("id"));
   const doctor = Number.isInteger(id) ? await getDoctor(id) : undefined;
   if (!doctor) backToDoctors({ error: "Daktari hapatikani." });
 
-  await replaceDoctorSchedule(id, parseScheduleForm(formData));
+  const schedule = parseScheduleForm(formData);
+  await replaceDoctorSchedule(id, schedule);
   revalidatePath("/admin/doctors");
   revalidatePath("/book");
+  await auditSession(session, {
+    action: "doctor.schedule",
+    targetType: "doctor",
+    targetId: id,
+    summary: `Amesasisha ratiba ya wiki ya ${doctor.title} ${doctor.name}`,
+    metadata: { weekdays: schedule.map((day) => day.weekday) },
+  });
   backToDoctors({ notice: `Ratiba ya wiki ya ${doctor.title} ${doctor.name} imehifadhiwa.` });
 }
 
 export async function toggleDoctorAction(formData: FormData): Promise<void> {
-  await requirePermission("staff:manage");
+  const session = await requirePermission("staff:manage");
   const id = Number(formData.get("id"));
   const doctor = Number.isInteger(id) ? await getDoctor(id) : undefined;
   if (!doctor) backToDoctors({ error: "Daktari hapatikani." });
@@ -108,15 +129,22 @@ export async function toggleDoctorAction(formData: FormData): Promise<void> {
   revalidatePath("/admin/doctors");
   revalidatePath("/");
   revalidatePath("/book");
+  await auditSession(session, {
+    action: nextHai ? "doctor.activate" : "doctor.deactivate",
+    targetType: "doctor",
+    targetId: id,
+    summary: `${nextHai ? "Amewasha" : "Amezima"} ${doctor.title} ${doctor.name}`,
+  });
   backToDoctors({
     notice: `${doctor.title} ${doctor.name} is now ${nextHai ? "active" : "inactive"}.`,
   });
 }
 
 export async function deleteDoctorAction(formData: FormData): Promise<void> {
-  await requirePermission("staff:manage");
+  const session = await requirePermission("staff:manage");
   const id = Number(formData.get("id"));
   if (!Number.isInteger(id)) backToDoctors({ error: "Daktari hapatikani." });
+  const doctor = await getDoctor(id);
 
   try {
     await deleteDoctor(id);
@@ -126,5 +154,11 @@ export async function deleteDoctorAction(formData: FormData): Promise<void> {
   revalidatePath("/admin/doctors");
   revalidatePath("/");
   revalidatePath("/book");
+  await auditSession(session, {
+    action: "doctor.delete",
+    targetType: "doctor",
+    targetId: id,
+    summary: doctor ? `Amefuta ${doctor.title} ${doctor.name}` : `Amefuta daktari #${id}`,
+  });
   backToDoctors({ notice: "Daktari amefutwa." });
 }

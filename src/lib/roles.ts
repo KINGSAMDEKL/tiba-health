@@ -9,7 +9,8 @@ export type Role = (typeof ROLES)[number];
 export const ROLE_META: Record<Role, { label: string; summary: string }> = {
   manager: {
     label: "Meneja",
-    summary: "Ufikiaji kamili: miadi, foleni, madaktari, idara na ujumbe.",
+    summary:
+      "Ufikiaji kamili: miadi, foleni, madaktari, idara, ujumbe, akaunti za watumishi na kumbukumbu za ukaguzi.",
   },
   reception: {
     label: "Mapokezi",
@@ -26,14 +27,25 @@ export const PERMISSIONS = [
   "queue:manage",
   "staff:manage",
   "notifications:manage",
+  "users:manage",
+  "audit:read",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
 
 // Viewing the dashboard, appointments list and queue board is allowed for
 // every role (a doctor only ever sees their own rows — see scopeDoctorId).
+// `users:manage` = staff login accounts (create, role, reset password,
+// activate/deactivate, revoke sessions); `audit:read` = the audit trail.
 const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
-  manager: ["appointments:manage", "queue:manage", "staff:manage", "notifications:manage"],
+  manager: [
+    "appointments:manage",
+    "queue:manage",
+    "staff:manage",
+    "notifications:manage",
+    "users:manage",
+    "audit:read",
+  ],
   reception: ["appointments:manage", "queue:manage", "notifications:manage"],
   doctor: ["appointments:manage", "queue:manage"],
 };

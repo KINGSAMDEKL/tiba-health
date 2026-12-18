@@ -56,8 +56,14 @@ export function AdminShell({
             </SubmitButton>
           </form>
           <Link
-            href="/"
+            href="/admin/change-password"
             className="mt-3 block text-center text-xs text-slate-400 transition hover:text-brand-300"
+          >
+            Badilisha neno la siri
+          </Link>
+          <Link
+            href="/"
+            className="mt-2 block text-center text-xs text-slate-400 transition hover:text-brand-300"
           >
             Rudi kwenye tovuti
           </Link>

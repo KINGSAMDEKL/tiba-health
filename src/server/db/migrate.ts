@@ -12,11 +12,35 @@ export async function migrateDatabase(db: DbDriver): Promise<void> {
   // 1. RBAC: older SQLite databases lack admin_users.doctor_id.
   if (db.dialect === "sqlite") {
     const columns = await db.all<{ name: string }>("PRAGMA table_info(admin_users)");
-    if (!columns.some((column) => column.name === "doctor_id")) {
+    const hasColumn = (name: string) => columns.some((column) => column.name === name);
+    if (!hasColumn("doctor_id")) {
       await db.exec(
         "ALTER TABLE admin_users ADD COLUMN doctor_id INTEGER REFERENCES doctors(id) ON DELETE SET NULL",
       );
     }
+    // 1b. Account security columns (active flag, forced password change,
+    //     session version for cookie revocation, last login timestamp).
+    if (!hasColumn("is_active")) {
+      await db.exec("ALTER TABLE admin_users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1");
+    }
+    if (!hasColumn("must_change_password")) {
+      await db.exec(
+        "ALTER TABLE admin_users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0",
+      );
+    }
+    if (!hasColumn("session_version")) {
+      await db.exec("ALTER TABLE admin_users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0");
+    }
+    if (!hasColumn("last_login_at")) {
+      await db.exec("ALTER TABLE admin_users ADD COLUMN last_login_at TEXT");
+    }
+  } else {
+    await db.exec(`
+      ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS is_active INTEGER NOT NULL DEFAULT 1;
+      ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS must_change_password INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS session_version INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS last_login_at TEXT;
+    `);
   }
 
   // 2. Rename the legacy single role to the new "manager" role.

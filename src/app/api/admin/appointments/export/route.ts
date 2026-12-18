@@ -4,6 +4,7 @@ import { toCsv } from "@/lib/csv";
 import { clinicToday } from "@/lib/dates";
 import { hasPermission } from "@/lib/roles";
 import { listAppointments } from "@/server/repositories/appointments";
+import { auditSession } from "@/server/repositories/auditLogs";
 
 export const dynamic = "force-dynamic";
 
@@ -80,6 +81,13 @@ export async function GET(request: Request) {
       appointment.created_at,
     ]),
   );
+
+  await auditSession(session, {
+    action: "appointment.export",
+    targetType: "appointments",
+    summary: `Amehamisha miadi ${rows.length} kwenda CSV (tarehe: ${date || "zote"}, hali: ${status ?? "zote"}, utafutaji: ${query || "-"})`,
+    metadata: { date: date || null, status: status ?? null, query: query || null, rows: rows.length },
+  });
 
   return new Response(csv, {
     status: 200,

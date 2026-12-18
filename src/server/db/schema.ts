@@ -53,13 +53,17 @@ CREATE TABLE IF NOT EXISTS appointments (
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS admin_users (
-  id            INTEGER PRIMARY KEY AUTOINCREMENT,
-  email         TEXT NOT NULL UNIQUE,
-  name          TEXT NOT NULL,
-  password_hash TEXT NOT NULL,
-  role          TEXT NOT NULL DEFAULT 'manager',
-  doctor_id     INTEGER REFERENCES doctors(id) ON DELETE SET NULL,
-  created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+  id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+  email                TEXT NOT NULL UNIQUE,
+  name                 TEXT NOT NULL,
+  password_hash        TEXT NOT NULL,
+  role                 TEXT NOT NULL DEFAULT 'manager',
+  doctor_id            INTEGER REFERENCES doctors(id) ON DELETE SET NULL,
+  is_active            INTEGER NOT NULL DEFAULT 1,
+  must_change_password INTEGER NOT NULL DEFAULT 0,
+  session_version      INTEGER NOT NULL DEFAULT 0,
+  last_login_at        TEXT,
+  created_at           TEXT NOT NULL DEFAULT (datetime('now'))
 ) STRICT;
 
 -- Outbox for SMS / WhatsApp messages triggered by appointment events.
@@ -77,6 +81,22 @@ CREATE TABLE IF NOT EXISTS notifications (
   sent_at        TEXT
 ) STRICT;
 
+-- Append-only audit trail of sensitive staff actions (logins, staff account
+-- changes, record edits, exports). Written by recordAudit(); never updated.
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  actor_id    INTEGER,
+  actor_email TEXT NOT NULL DEFAULT '',
+  actor_role  TEXT NOT NULL DEFAULT '',
+  action      TEXT NOT NULL,
+  target_type TEXT NOT NULL DEFAULT '',
+  target_id   TEXT NOT NULL DEFAULT '',
+  summary     TEXT NOT NULL DEFAULT '',
+  metadata    TEXT NOT NULL DEFAULT '{}',
+  ip          TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS schema_meta (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -88,6 +108,8 @@ CREATE INDEX IF NOT EXISTS idx_doctors_department ON doctors(department_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_appointment ON notifications(appointment_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications(created_at);
 CREATE INDEX IF NOT EXISTS idx_doctor_schedules_doctor ON doctor_schedules(doctor_id);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action);
 `;
 
 // Postgres schema. Timestamps stay TEXT in the same UTC format as SQLite
@@ -141,13 +163,17 @@ CREATE TABLE IF NOT EXISTS appointments (
 );
 
 CREATE TABLE IF NOT EXISTS admin_users (
-  id            SERIAL PRIMARY KEY,
-  email         TEXT NOT NULL CONSTRAINT admin_users_email_unique UNIQUE,
-  name          TEXT NOT NULL,
-  password_hash TEXT NOT NULL,
-  role          TEXT NOT NULL DEFAULT 'manager',
-  doctor_id     INTEGER REFERENCES doctors(id) ON DELETE SET NULL,
-  created_at    TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS'))
+  id                   SERIAL PRIMARY KEY,
+  email                TEXT NOT NULL CONSTRAINT admin_users_email_unique UNIQUE,
+  name                 TEXT NOT NULL,
+  password_hash        TEXT NOT NULL,
+  role                 TEXT NOT NULL DEFAULT 'manager',
+  doctor_id            INTEGER REFERENCES doctors(id) ON DELETE SET NULL,
+  is_active            INTEGER NOT NULL DEFAULT 1,
+  must_change_password INTEGER NOT NULL DEFAULT 0,
+  session_version      INTEGER NOT NULL DEFAULT 0,
+  last_login_at        TEXT,
+  created_at           TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS'))
 );
 
 CREATE TABLE IF NOT EXISTS notifications (
@@ -163,6 +189,20 @@ CREATE TABLE IF NOT EXISTS notifications (
   sent_at        TEXT
 );
 
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id          SERIAL PRIMARY KEY,
+  actor_id    INTEGER,
+  actor_email TEXT NOT NULL DEFAULT '',
+  actor_role  TEXT NOT NULL DEFAULT '',
+  action      TEXT NOT NULL,
+  target_type TEXT NOT NULL DEFAULT '',
+  target_id   TEXT NOT NULL DEFAULT '',
+  summary     TEXT NOT NULL DEFAULT '',
+  metadata    TEXT NOT NULL DEFAULT '{}',
+  ip          TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS'))
+);
+
 CREATE TABLE IF NOT EXISTS schema_meta (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -174,4 +214,6 @@ CREATE INDEX IF NOT EXISTS idx_doctors_department ON doctors(department_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_appointment ON notifications(appointment_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications(created_at);
 CREATE INDEX IF NOT EXISTS idx_doctor_schedules_doctor ON doctor_schedules(doctor_id);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action);
 `;
