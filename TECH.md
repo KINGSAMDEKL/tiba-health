@@ -7,7 +7,8 @@ This document explains how the system is built and why. It is written to be read
 | Decision | Choice | Alternatives considered | Reason |
 | -------- | ------ | ----------------------- | ------ |
 | Framework | Next.js 16 App Router (React 19, TypeScript strict) | Express + React SPA | One codebase: Server Components read the DB directly, Server Actions handle mutations; no hand-written REST layer |
-| Styling | Tailwind CSS 4 | CSS Modules, component library | Fast, consistent design system in `src/lib/ui.ts`; no UI dependency |
+| Styling | Tailwind CSS 4 with CSS-first design tokens | CSS Modules, component library, CSS-in-JS | Fast, consistent design system in `src/lib/ui.ts`; no UI dependency. Brand colour is `--brand-*` variables mapped through `@theme inline`, so `brand-*` utilities follow one palette |
+| Branding & config | `CLINIC` profile in `src/lib/constants.ts`; secrets in validated env vars | One global settings object/table for everything; hardcoded strings | Typed compile-time config for name/contact/hours/timezone/copy, CSS variables for the theme layer, env for secrets. Constants stay SSR-safe with zero runtime lookups; a DB settings table was rejected (see §12) |
 | Database (local) | SQLite through `node:sqlite` (built into Node 24+) | Prisma + SQLite, Drizzle | Zero native modules and no codegen/download; real SQL, constraints and transactions; default so the demo runs with `npm install` only |
 | Database (serverless) | PostgreSQL through `pg` when `DATABASE_URL` is set; optional `DATABASE_READ_URL` replica | Hosted BaaS client (Supabase JS), ORM | Same SQL runs on both engines via one `DbDriver` interface; `pg` is the only runtime dependency and is bundled with `transpilePackages` |
 | Data access | Hand-written repositories over a driver-agnostic `DbDriver` | ORM | Shows SQL competence; full control over transactions and indexes; repository layer never knows which engine is active |
@@ -297,6 +298,7 @@ mapped, same TEXT UTC timestamps so application code needs no second code path).
 - Booking wizard sets loading state from event handlers (not synchronously in effects), avoiding
   cascading renders — also keeps React's `set-state-in-effect` lint rule happy.
 - Cleanup on `useEffect` prevents setting state after a doctor/date change ("cancelled" flag).
+- **Theming tokens**: `src/app/globals.css` defines the palette primitives in `:root` (`--brand-50…900`) and maps them via `@theme inline` to `--color-brand-*`, generating `bg-brand-600`, `text-brand-700`, `ring-brand-600/20`, `accent-brand-600` etc. Brand UI uses `brand-*`; status/success indicators (`STATUS_META`, active pills, sent state) intentionally stay on `emerald-*`/semantic colours so a rebrand does not change meaning. `::selection` and the live-dot keyframes reference `var(--brand-*)`.
 
 ## 11. Verification done
 
@@ -343,6 +345,7 @@ mapped, same TEXT UTC timestamps so application code needs no second code path).
 | CSP needs `'unsafe-inline'` for scripts | Inline-script XSS would not be blocked by CSP (React escaping is still the primary defence) | Nonce-based CSP via `proxy.ts` with `'strict-dynamic'` |
 | Public ticket relies on reference secrecy | Anyone who obtains the reference can view the ticket (phone masked, but name/reason visible) | Add phone last-4 verification or a signed per-ticket link |
 | No staff-management / audit-log UI | Accounts are seeded from env; role/password changes need SQL or redeploy | Admin users CRUD + password change + audit trail |
+| Clinic profile and theme are compile-time config | Renaming or recolouring requires a code edit + redeploy (no admin UI) | Move `CLINIC` into a `settings` table + cache, and load `--brand-*` per tenant only if non-developers or multi-clinic branding need it; rejected for now to avoid runtime config lookups and theme flash |
 
 ## 13. Likely interview questions (short answers)
 

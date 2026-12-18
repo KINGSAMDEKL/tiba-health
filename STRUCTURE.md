@@ -29,7 +29,7 @@ tiba/
    │  └─ node-sqlite.d.ts     # Ambient types for node:sqlite (older @types/node)
    ├─ app/                    # ROUTING LAYER — thin pages that compose data + components
    │  ├─ layout.tsx           # Root layout, metadata, fonts/body classes
-   │  ├─ globals.css          # Tailwind import + base styles + live-dot animation
+   │  ├─ globals.css          # Tailwind import, --brand-* design tokens, base styles, live-dot animation
    │  ├─ not-found.tsx        # Friendly 404
    │  ├─ page.tsx             # Public landing (dynamic, reads repositories)
    │  ├─ book/
@@ -68,7 +68,7 @@ tiba/
    │     ├─ SiteHeader.tsx    # Public header + track box + CTA
    │     └─ SiteFooter.tsx    # Public footer
    ├─ lib/                    # CORE HELPERS — framework-light, no React
-   │  ├─ constants.ts         # Statuses, ALLOWED_TRANSITIONS, SLOT_TIMES, WEEKDAYS, labels
+   │  ├─ constants.ts         # CLINIC brand profile + statuses, ALLOWED_TRANSITIONS, SLOT_TIMES, WEEKDAYS
    │  ├─ dates.ts             # clinicToday(), bookableDates(), weekdayOf(), isSlotInPast(), utcNow()
    │  ├─ roles.ts             # Role type, ROLE_META, PERMISSIONS, ROLE_PERMISSIONS, hasPermission
    │  ├─ rate-limit.ts        # In-memory fixed-window limiter + clientIp() for login/booking
@@ -134,14 +134,19 @@ lib/ (auth, dates, roles, validation) is used by actions/repositories; it never 
    cookies by design; and `dates.ts`, which is client-safe and also imported by the wizard).
 6. **Constants are the single source of truth**: adding a status means editing `constants.ts`
    (type, label/pill, transitions) and the corresponding SQL `CHECK` constraint. Permissions live
-   only in `lib/roles.ts`.
+   only in `lib/roles.ts`. The clinic profile (name, tagline, contact, hours, timezone, booking
+   window) lives in `CLINIC` in `constants.ts`.
+7. **Two-layer theming**: brand accent = `--brand-*` CSS variables in `app/globals.css` exposed as
+   `brand-*` Tailwind utilities (components never hardcode hex values); semantic colours (status
+   pills, success flashes, destructive actions) stay on Tailwind families like `emerald-*`,
+   `rose-*`, `amber-*` so rebranding does not change meaning.
 
 ### Dependency direction
 
 - `app` → `server/*`, `lib`, `components`
 - `server/actions` → `server/repositories`, `server/notifications`, `lib`
 - `server/repositories` → `server/db`, `lib/constants`, `lib/dates`
-- `server/db` → `node:sqlite`, `pg` (lazy), `lib/*`
+- `server/db` → `node:sqlite`, `pg` (Postgres driver selected when `DATABASE_URL` is set), `lib/*`
 - `components` → `lib`, `server/actions` (client calls), other components
 
 There are no cycles: `app` is the only layer that knows about all the others.

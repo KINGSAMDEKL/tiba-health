@@ -91,7 +91,7 @@ Rules live in one place (`src/lib/constants.ts`) and are enforced on the server 
 | Concern | Choice | Why |
 | ------- | ------ | --- |
 | Framework | **Next.js 16** (App Router, Turbopack) | Server Components for data reads, Server Actions for mutations, no separate API tier |
-| UI | **React 19 + TypeScript (strict) + Tailwind CSS 4** | Type-safe UI, theme without extra UI libraries |
+| UI | **React 19 + TypeScript (strict) + Tailwind CSS 4** | Type-safe UI, theme without extra UI libraries; brand accent is a set of `--brand-*` CSS design tokens |
 | Database | **SQLite via Node's built-in `node:sqlite`** (default) · **PostgreSQL via `pg`** (serverless) | Real SQL, transactions and constraints; one async `DbDriver` interface runs the same repositories on both engines, with optional read-replica routing |
 | Auth | `node:crypto` scrypt + HMAC-signed cookie + role/permission checks | No auth library; demonstrates hashing, signed tokens, HttpOnly cookies and RBAC |
 | Validation | Hand-written server parsers (`src/lib/validation.ts`) | Every mutation re-validated server-side |
@@ -197,6 +197,22 @@ src/
 ```
 
 Full annotated tree and dependency rules: [STRUCTURE.md](STRUCTURE.md).
+
+### Rebranding & theming
+
+Important parameters live in exactly one place each:
+
+| What | Where | Notes |
+| ---- | ----- | ----- |
+| Name, tagline, description, phone, address, hours, timezone, booking window | `CLINIC` object in `src/lib/constants.ts` | Header, footer, metadata, ticket, admin shell and SMS/WhatsApp templates all read from it |
+| Accent colour | `--brand-50 … --brand-900` in `src/app/globals.css` | Mapped to Tailwind utilities via `@theme inline`; components use `brand-*` classes. Semantic status/success colours stay on `emerald`/`sky`/`amber`/… on purpose |
+| Secrets, ports, DB URLs | `.env` (see `.env.example`) | Validated in production (`AUTH_SECRET` ≥ 32 chars, `ADMIN_PASSWORD` required) |
+
+```bash
+# Rename the clinic: edit CLINIC.name / shortName / contact fields in src/lib/constants.ts
+# Change the accent colour: edit the 10 --brand-* hex values in src/app/globals.css
+# No component files need to be touched for either change.
+```
 
 ---
 

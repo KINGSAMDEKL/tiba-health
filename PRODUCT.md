@@ -85,6 +85,8 @@ the same patient journey or to the reception desk that serves it.
 
 | Rule | Where enforced |
 | ---- | -------------- |
+| Clinic profile (name, contact, hours, timezone, booking window) is defined once and reused by the site, metadata, ticket and notifications | `CLINIC` in `src/lib/constants.ts` |
+| Accent colour follows one palette; status colours are semantic and independent of branding | `--brand-*` tokens in `src/app/globals.css` |
 | Consultation slot times are 09:00–11:30 and 14:00–15:30, every 30 minutes (10 slots max per day per doctor) | `SLOT_TIMES` in `src/lib/constants.ts` |
 | Each doctor works only the weekdays and slots in their `doctor_schedules` rows; a missing weekday is a day off; new doctors get the full Mon–Sat default | `getDoctorSlotsForDate()` + `getAvailabilityAction` + `createBookingAction` |
 | Sunday is closed clinic-wide | `isClinicClosed()` in `src/lib/dates.ts` |
