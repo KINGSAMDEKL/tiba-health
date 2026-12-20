@@ -1,5 +1,14 @@
 "use client";
 
+/**
+ * Layer: UI component (client)
+ * Purpose: Renders the admin panel navigation links, highlights the active route and hides links
+ * the signed-in role is not allowed to open.
+ * Rules: client component: no SQL/server-only imports; filters links with hasPermission from
+ * lib/roles.ts as a UI hint only — server actions/pages still enforce every permission.
+ * Used by: AdminShell (admin panel layout).
+ */
+
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -13,6 +22,8 @@ import {
   UsersIcon,
 } from "@/components/icons";
 import { hasPermission, type Permission, type Role } from "@/lib/roles";
+
+// --- Navigation config ---
 
 // `permission: null` = every signed-in staff role can open the page.
 const NAV_ITEMS = [
@@ -62,8 +73,16 @@ const NAV_ITEMS = [
   permission: Permission | null;
 }[];
 
+// --- Component ---
+
+/**
+ * Permission-filtered navigation for the admin panel. Marks the active route with
+ * `aria-current="page"` and hides entries requiring a permission the role lacks.
+ * @param role Signed-in staff role used to filter NAV_ITEMS via hasPermission.
+ */
 export function AdminNav({ role }: { role: Role }) {
   const pathname = usePathname();
+  // UI-level filtering only: server pages/actions still authorise every request.
   const items = NAV_ITEMS.filter(
     (item) => item.permission === null || hasPermission(role, item.permission),
   );
@@ -71,6 +90,7 @@ export function AdminNav({ role }: { role: Role }) {
   return (
     <nav className="flex gap-1 overflow-x-auto lg:flex-col lg:gap-0.5" aria-label="Usimamizi">
       {items.map((item) => {
+        // `/admin` must match exactly so the overview link is not active on every sub-page.
         const active = item.exact ? pathname === item.href : pathname.startsWith(item.href);
         return (
           <Link

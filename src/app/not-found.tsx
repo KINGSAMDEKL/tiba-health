@@ -1,7 +1,18 @@
+/**
+ * Layer: Route (404 page)
+ * Purpose: Global not-found page — tells the visitor the page or appointment record could not be
+ *          found and offers links back to the home page and the booking flow.
+ * Rules: Server component; static presentation only — no data fetching, no auth, no params.
+ * Used by: Any unmatched URL or notFound() call in a route.
+ */
 import Link from "next/link";
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
 
+/**
+ * Global 404 page: shows a Swahili "page not found" message with links to the home page and
+ * the booking flow, wrapped in the public site header/footer.
+ */
 export default function NotFound() {
   return (
     <div className="flex min-h-screen flex-col">

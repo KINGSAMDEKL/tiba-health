@@ -1,3 +1,12 @@
+/**
+ * Layer: Route (Server Component)
+ * Purpose: Admin dashboard — shows today's KPI cards and live queue preview, a 30-day department
+ *          breakdown and the 7-day upcoming appointment count.
+ * Rules: Server component; auth via requireAdmin; doctor logins are scoped to their own
+ *        appointments via scopeDoctorId; reads through repositories only; no SQL or business
+ *        logic beyond presentation.
+ * Used by: URL `/admin` (landing page of the admin panel).
+ */
 import Link from "next/link";
 import { StatusPill } from "@/components/StatusPill";
 import {
@@ -19,10 +28,17 @@ import {
   upcomingCount,
 } from "@/server/repositories/appointments";
 
+/** Page title for the admin dashboard. */
 export const metadata = { title: "Muhtasari wa usimamizi" };
 
+/**
+ * Admin dashboard: loads today's stats/queue, the 30-day department breakdown and the 7-day
+ * upcoming count in parallel, then derives KPI cards and a queue preview. `scope` restricts all
+ * queries to the doctor's own appointments when the session belongs to a doctor.
+ */
 export default async function AdminDashboardPage() {
   const session = await requireAdmin();
+  // --- Data loading (scoped for doctor logins) ---
   // A doctor login only sees their own appointments and queue.
   const scope = scopeDoctorId(session);
 
@@ -34,7 +50,9 @@ export default async function AdminDashboardPage() {
     upcomingCount(7, scope),
   ]);
 
+  // --- Derived values for KPIs, queue preview and bar widths ---
   const active = queue.filter((a) => (ACTIVE_STATUSES as string[]).includes(a.status));
+  // Normalise breakdown bar widths against the busiest department (min 1 avoids divide-by-zero).
   const maxCount = Math.max(1, ...breakdown.map((item) => item.count));
   const firstName = session.name.split(" ")[0];
 
@@ -69,6 +87,7 @@ export default async function AdminDashboardPage() {
     },
   ];
 
+  // --- Presentation ---
   return (
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4">

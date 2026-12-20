@@ -1,3 +1,15 @@
+/**
+ * Layer: Database
+ * Purpose: Idempotent demo seed for a fresh database: 5 departments, 10 doctors
+ *   with varied weekly schedules, 15 appointments around today, a manager
+ *   account and demo reception/doctor staff accounts.
+ * Rules: server-only; inserts only when departments is empty, inside one
+ *   transaction. In production ADMIN_PASSWORD is required and known demo
+ *   passwords are never seeded. Uses `?` placeholders and db-layer schedule
+ *   helpers; never imports auth/components/actions/repositories.
+ * Used by: connection.ts initialize() on first boot; ensureDemoStaff() is also
+ *   called by migrate.ts.
+ */
 import {
   DEFAULT_SCHEDULE_SLOTS,
   WEEKDAY_VALUES,
@@ -14,8 +26,12 @@ import type { DbDriver } from "./types";
 // appointments in different states. Runs only when the database is empty, so
 // it is safe on every boot.
 
+// --- Seed data -------------------------------------------------------------
+
+/** Template for one seeded doctor row (department is implied by nesting). */
 type SeedDoctor = { name: string; title: string; specialty: string; room: string };
 
+// Five clinic departments (Swahili names) with two doctors each.
 const DEPARTMENTS: { name: string; slug: string; description: string; doctors: SeedDoctor[] }[] = [
   {
     name: "Tiba ya Jumla",
@@ -64,6 +80,7 @@ const DEPARTMENTS: { name: string; slug: string; description: string; doctors: S
   },
 ];
 
+/** One seeded appointment; doctorIndex points into the insertion-order doctorIds array. */
 type SeedAppointment = {
   doctorIndex: number;
   dayOffset: number;
@@ -74,6 +91,7 @@ type SeedAppointment = {
   status: AppointmentStatus;
 };
 
+// Today's queue plus the next two days, with a mix of statuses for the demo.
 const APPOINTMENTS: SeedAppointment[] = [
   // Leo
   { doctorIndex: 0, dayOffset: 0, time: "09:00", patientName: "Zainab Mwinyi", patientPhone: "+255 712 111 222", reason: "Homa na kichwa kuuma", status: "completed" },
@@ -97,8 +115,10 @@ const APPOINTMENTS: SeedAppointment[] = [
 
 // Seed schedules show the feature off: most doctors work the clinic default,
 // a few have a weekday off and one only works morning slots.
+/** Overrides for a doctor's seeded weekly schedule; empty means clinic default. */
 type ScheduleVariation = { offDays?: number[]; slots?: readonly string[] };
 
+// Keyed by doctor index (insertion order matches DEPARTMENTS/doctors).
 const SCHEDULE_VARIATIONS: Record<number, ScheduleVariation> = {
   1: { offDays: [1] }, // Dr. Juma Mkwawa — hayupo Jumatatu
   4: { offDays: [6] }, // Dr. Samwel Kessy — hayupo Jumamosi
@@ -106,6 +126,10 @@ const SCHEDULE_VARIATIONS: Record<number, ScheduleVariation> = {
   9: { slots: ["09:00", "09:30", "10:00", "10:30", "11:00", "11:30"] }, // Dr. Grace Massawe — asubuhi tu
 };
 
+/**
+ * Inserts one doctor's weekly schedule rows using its optional variation:
+ * skipped weekdays become days off, otherwise every weekday uses the given slots.
+ */
 async function seedDoctorSchedule(tx: DbDriver, doctorId: number, doctorIndex: number): Promise<void> {
   const variation = SCHEDULE_VARIATIONS[doctorIndex] ?? {};
   const slots = variation.slots ?? DEFAULT_SCHEDULE_SLOTS;
@@ -115,9 +139,17 @@ async function seedDoctorSchedule(tx: DbDriver, doctorId: number, doctorIndex: n
   }
 }
 
+// --- Demo staff accounts ---------------------------------------------------
+
 // Demo staff accounts beyond the manager: a receptionist and a doctor login
 // linked to the first doctor in the database. Called by the seed (fresh DB)
 // and by the migration (existing DB); only inserts accounts that are missing.
+/**
+ * Ensures the reception and doctor demo accounts exist without touching
+ * existing rows. Skips accounts with no configured password (production) and
+ * the doctor account when no doctor exists to link to. Passwords are
+ * scrypt-hashed before insert.
+ */
 export async function ensureDemoStaff(db: DbDriver): Promise<void> {
   const firstDoctor = await db.get<{ id: number }>("SELECT id FROM doctors ORDER BY id LIMIT 1");
   // In production, demo staff accounts are only created when their password is
@@ -155,6 +187,15 @@ export async function ensureDemoStaff(db: DbDriver): Promise<void> {
   }
 }
 
+// --- Seed entry point ------------------------------------------------------
+
+/**
+ * Seeds a brand-new database only if `departments` is empty; otherwise a no-op.
+ * Everything (departments, doctors, schedules, manager, demo staff and
+ * appointments) is inserted in one transaction, with sequential per-day queue
+ * numbers and Sunday dates shifted to Monday. Throws in production when
+ * ADMIN_PASSWORD is unset rather than seeding a known default password.
+ */
 export async function seedDatabase(db: DbDriver): Promise<void> {
   const existing = await db.get<{ count: number }>("SELECT COUNT(*) AS count FROM departments");
   if (existing && Number(existing.count) > 0) return;

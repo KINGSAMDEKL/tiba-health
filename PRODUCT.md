@@ -12,6 +12,12 @@ Patients cannot tell how long they will wait; reception cannot see the whole day
 It is deliberately one cohesive product (not a collection of CRUD demos): every screen belongs to
 the same patient journey or to the reception desk that serves it.
 
+> **Rules ownership:** business rules and journeys in this file are the product source of truth.
+> How the code is layered, named, commented and kept in sync across documents is governed by the
+> canonical rules in [STRUCTURE.md](STRUCTURE.md) §0–§3 (layer boundaries are lint-enforced in
+> `eslint.config.mjs`). When a product rule changes, update this file first and propagate per
+> STRUCTURE.md §0.
+
 ## 2. Users and jobs to be done
 
 | Persona | Goal | Success looks like |

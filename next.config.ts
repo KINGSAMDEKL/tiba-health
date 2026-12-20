@@ -1,3 +1,10 @@
+/**
+ * Next.js configuration for Tiba Health.
+ *
+ * Purpose: standalone output for Docker/Vercel, security headers (CSP + hardening),
+ * `no-store` for admin/API responses, Tailwind 4 via Turbopack, and `pg` bundling.
+ * Rules: no application logic here; security headers are documented inline below.
+ */
 import type { NextConfig } from "next";
 
 const isProd = process.env.NODE_ENV === "production";

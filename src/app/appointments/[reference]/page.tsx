@@ -1,3 +1,12 @@
+/**
+ * Layer: Route (Server Component)
+ * Purpose: Public appointment tracking page — looks up a single appointment by its reference and
+ *          shows the queue ticket, live queue position, status timeline and arrival instructions.
+ * Rules: Server component; `dynamic = "force-dynamic"`; public by reference only (no auth), so
+ *        the phone number is masked. Awaits `params` and URI-decodes the reference before lookup;
+ *        calls notFound() for unknown references; reads through repositories only.
+ * Used by: URL `/appointments/[reference]` (from the confirmation page and the home page tracker).
+ */
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SiteHeader } from "@/components/site/SiteHeader";
@@ -10,8 +19,10 @@ import { clinicToday, formatDateLong } from "@/lib/dates";
 import { btnPrimary, btnSecondary, card, eyebrow } from "@/lib/ui";
 import { getAppointmentByReference, queuePositionFor } from "@/server/repositories/appointments";
 
+/** Always render on request so the appointment status and live queue position stay fresh. */
 export const dynamic = "force-dynamic";
 
+/** Page title for the public appointment tracking page. */
 export const metadata = { title: "Miadi yako" };
 
 // This page is reachable with only the reference, so the phone number is
@@ -23,6 +34,7 @@ function maskPhone(phone: string): string {
   return `${prefix}${digits.slice(0, 5)} ••• ${digits.slice(-3)}`;
 }
 
+// Ordered steps shown in the status timeline (terminal cancelled/no_show are not steps).
 const TIMELINE: { status: AppointmentStatus; label: string; hint: string }[] = [
   { status: "booked", label: "Imewekwa", hint: "Nafasi imehifadhiwa" },
   { status: "checked_in", label: "Amesajiliwa", hint: "Yupo mapokezi" },
@@ -30,15 +42,22 @@ const TIMELINE: { status: AppointmentStatus; label: string; hint: string }[] = [
   { status: "completed", label: "Imekamilika", hint: "Ziara imeisha" },
 ];
 
+/**
+ * Public appointment page: awaits `params`, URI-decodes the reference and looks up the
+ * appointment (404 when unknown), then derives same-day live state: today flag, active flag,
+ * queue position and timeline step before rendering the ticket.
+ */
 export default async function AppointmentPage({
   params,
 }: {
   params: Promise<{ reference: string }>;
 }) {
+  // --- Data loading ---
   const { reference } = await params;
   const appointment = await getAppointmentByReference(decodeURIComponent(reference));
   if (!appointment) notFound();
 
+  // --- Derived live state (only same-day active appointments refresh/poll) ---
   const today = clinicToday();
   const isToday = appointment.queue_date === today;
   const isHaiToday = isToday && ACTIVE_STATUSES.includes(appointment.status);
@@ -46,6 +65,7 @@ export default async function AppointmentPage({
   const currentStep = TIMELINE.findIndex((step) => step.status === appointment.status);
   const time = appointment.scheduled_at.slice(11, 16);
 
+  // --- Presentation ---
   return (
     <div className="flex min-h-screen flex-col">
       <SiteHeader />

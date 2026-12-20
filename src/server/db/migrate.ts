@@ -1,3 +1,12 @@
+/**
+ * Layer: Database
+ * Purpose: Idempotent in-place upgrades for databases created by earlier app
+ *   versions (missing columns, legacy role names, schedule backfill, demo staff).
+ * Rules: server-only; runs after the schema DDL and seed on every boot. Every
+ *   step checks first, so repeated boots are no-ops. Never imports
+ *   auth/components/actions/repositories (schedule rows come from ./defaults).
+ * Used by: connection.ts initialize().
+ */
 // Idempotent upgrades for databases created by earlier versions of the app.
 // Runs after the schema DDL and the seed on every boot; every step checks
 // first, so repeated boots are no-ops.
@@ -6,10 +15,20 @@ import type { DbDriver } from "./types";
 import { insertDefaultSchedule } from "./defaults";
 import { ensureDemoStaff } from "./seed";
 
+// Marker row in schema_meta once the one-time schedule backfill has run.
 const SCHEDULES_BACKFILL_KEY = "schedules_backfilled_v1";
 
+/**
+ * Upgrades an existing database in place: adds missing account-security
+ * columns, maps the legacy "admin" role to "manager", backfills default
+ * schedules once (guarded by a schema_meta marker) and ensures demo staff exist.
+ * All steps are safe to repeat on every boot.
+ */
 export async function migrateDatabase(db: DbDriver): Promise<void> {
+  // --- 1. Schema column upgrades ---
   // 1. RBAC: older SQLite databases lack admin_users.doctor_id.
+  // SQLite has no ADD COLUMN IF NOT EXISTS, so introspect PRAGMA table_info
+  // and add only the missing columns; Postgres supports IF NOT EXISTS.
   if (db.dialect === "sqlite") {
     const columns = await db.all<{ name: string }>("PRAGMA table_info(admin_users)");
     const hasColumn = (name: string) => columns.some((column) => column.name === name);
@@ -43,9 +62,11 @@ export async function migrateDatabase(db: DbDriver): Promise<void> {
     `);
   }
 
+  // --- 2. Legacy role rename ---
   // 2. Rename the legacy single role to the new "manager" role.
   await db.run("UPDATE admin_users SET role = 'manager' WHERE role = 'admin'");
 
+  // --- 3. One-time schedule backfill ---
   // 3. One-time backfill: doctors that existed before per-doctor schedules get
   //    the clinic default (Mon–Sat, every slot). A marker row prevents this
   //    from re-running and undoing a manager who later cleared a schedule.
@@ -72,6 +93,7 @@ export async function migrateDatabase(db: DbDriver): Promise<void> {
     });
   }
 
+  // --- 4. Demo staff ---
   // 4. Make sure the demo reception + doctor accounts exist (never touches an
   //    existing account).
   await ensureDemoStaff(db);

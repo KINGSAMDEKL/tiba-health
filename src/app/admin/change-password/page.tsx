@@ -1,3 +1,12 @@
+/**
+ * Layer: Route (Server Component)
+ * Purpose: Password-change page for signed-in staff — shows a mandatory-change notice when the
+ *          account is flagged and renders the change-password form.
+ * Rules: Server component; `dynamic = "force-dynamic"`; requires any valid session (redirects to
+ *        `/admin/login` when missing) — not wrapped by the panel layout. Mutations run via server
+ *        actions (change password form + logout).
+ * Used by: URL `/admin/change-password` (forced after login, or from the users page / panel).
+ */
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ChangePasswordForm } from "@/components/admin/ChangePasswordForm";
@@ -8,11 +17,18 @@ import { CLINIC } from "@/lib/constants";
 import { card } from "@/lib/ui";
 import { logoutAction } from "@/server/actions/auth";
 
+/** Always render on request: the redirect depends on the current session cookie. */
 export const dynamic = "force-dynamic";
 
+/** Page title for the password-change page. */
 export const metadata = { title: "Badilisha neno la siri" };
 
+/**
+ * Password-change page: requires any valid staff session (guests are redirected to login) and
+ * shows the mandatory-change notice plus either a logout button or a back link to the panel.
+ */
 export default async function ChangePasswordPage() {
+  // --- Session guard ---
   const session = await getSession();
   if (!session) redirect("/admin/login");
 
@@ -48,6 +64,7 @@ export default async function ChangePasswordPage() {
             <ChangePasswordForm />
           </div>
 
+          {/* Forced-change accounts can sign out; others get a link back to the panel. */}
           {session.mustChangePassword ? (
             <form action={logoutAction} className="mt-4 text-center">
               <SubmitButton

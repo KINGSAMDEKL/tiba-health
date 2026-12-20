@@ -1,5 +1,17 @@
 "use server";
 
+/**
+ * Layer: Server action
+ * Purpose: Admin CRUD actions for departments (idara) — create, update,
+ * activate/deactivate and delete.
+ * Rules: server-only; every action re-authorises with
+ * requirePermission("staff:manage"), re-validates FormData via validateIdara,
+ * maps unique-name conflicts to a friendly error, then revalidates affected
+ * pages, records an auditSession entry, and redirects back to
+ * /admin/departments with notice/error query params.
+ * Used by: admin department management forms (/admin/departments).
+ */
+
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requirePermission } from "@/lib/auth";
@@ -13,6 +25,9 @@ import {
 } from "@/server/repositories/departments";
 import { auditSession } from "@/server/repositories/auditLogs";
 
+// --- Helpers ---
+
+/** Redirects back to /admin/departments, forwarding an optional notice or error message. */
 function backToIdaras(params: { notice?: string; error?: string }): never {
   const query = new URLSearchParams();
   if (params.notice) query.set("notice", params.notice);
@@ -20,6 +35,7 @@ function backToIdaras(params: { notice?: string; error?: string }): never {
   redirect(`/admin/departments?${query.toString()}`);
 }
 
+/** Extracts and validates the department fields from the submitted form. */
 function parseForm(formData: FormData) {
   return validateIdara({
     name: formData.get("name"),
@@ -27,10 +43,18 @@ function parseForm(formData: FormData) {
   });
 }
 
+/** Detects SQLite UNIQUE constraint failures so duplicate names become a friendly error. */
 function isUniqueViolation(error: unknown): boolean {
   return error instanceof Error && error.message.includes("UNIQUE constraint failed");
 }
 
+// --- Department actions ---
+
+/**
+ * Creates a department. Requires "staff:manage"; validates the form, maps a
+ * duplicate name to a friendly error, revalidates public/admin pages, audits
+ * "department.create", and redirects back with a notice.
+ */
 export async function createIdaraAction(formData: FormData): Promise<void> {
   const session = await requirePermission("staff:manage");
   const parsed = parseForm(formData);
@@ -55,6 +79,11 @@ export async function createIdaraAction(formData: FormData): Promise<void> {
   backToIdaras({ notice: `${parsed.value.name} department was created.` });
 }
 
+/**
+ * Updates a department. Requires "staff:manage"; verifies the department
+ * exists and validates the form, maps a duplicate name to a friendly error,
+ * revalidates public/admin pages, audits "department.update", and redirects back.
+ */
 export async function updateIdaraAction(formData: FormData): Promise<void> {
   const session = await requirePermission("staff:manage");
   const id = Number(formData.get("id"));
@@ -81,6 +110,11 @@ export async function updateIdaraAction(formData: FormData): Promise<void> {
   backToIdaras({ notice: "Idara updated." });
 }
 
+/**
+ * Flips a department's active flag. Requires "staff:manage"; verifies the
+ * department exists, revalidates public/admin pages, audits
+ * "department.activate"/"department.deactivate", and redirects back with a notice.
+ */
 export async function toggleIdaraAction(formData: FormData): Promise<void> {
   const session = await requirePermission("staff:manage");
   const id = Number(formData.get("id"));
@@ -103,6 +137,11 @@ export async function toggleIdaraAction(formData: FormData): Promise<void> {
   });
 }
 
+/**
+ * Deletes a department. Requires "staff:manage"; surfaces repository errors
+ * (e.g. still referenced) as a friendly message, revalidates public/admin
+ * pages, audits "department.delete", and redirects back with a notice.
+ */
 export async function deleteIdaraAction(formData: FormData): Promise<void> {
   const session = await requirePermission("staff:manage");
   const id = Number(formData.get("id"));

@@ -1,3 +1,12 @@
+/**
+ * Layer: Route (Server Component)
+ * Purpose: Admin departments (idaras) management — lists departments with doctor counts and
+ *          renders create, edit, activate/deactivate and delete forms.
+ * Rules: Server component; auth via requirePermission("staff:manage"); `searchParams`
+ *        notice/error are display-only flash messages; reads through repositories, mutations via
+ *        server actions; no SQL or business logic beyond presentation.
+ * Used by: URL `/admin/departments`.
+ */
 import { SubmitButton } from "@/components/SubmitButton";
 import { PlusIcon } from "@/components/icons";
 import { requirePermission } from "@/lib/auth";
@@ -17,19 +26,29 @@ import {
 } from "@/server/actions/departments";
 import { listIdarasWithCounts } from "@/server/repositories/departments";
 
+/** Page title for the departments management page. */
 export const metadata = { title: "Idaras" };
+
+// Flash message query params set by the department server actions' redirects.
 
 type IdarasPageProps = {
   searchParams: Promise<{ notice?: string; error?: string }>;
 };
 
+/**
+ * Departments management page: requires `staff:manage`. Lists all departments (including
+ * inactive ones) with doctor counts and renders forms wired to the department server actions.
+ */
 export default async function AdminIdarasPage({ searchParams }: IdarasPageProps) {
   await requirePermission("staff:manage");
+  // --- Data loading ---
   const { notice, error } = await searchParams;
 
   const departments = await listIdarasWithCounts(true);
+  // Derived summary count for the header.
   const activeCount = departments.filter((department) => department.is_active).length;
 
+  // --- Presentation ---
   return (
     <div>
       <div>

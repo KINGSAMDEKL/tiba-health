@@ -1,3 +1,15 @@
+/**
+ * Layer: Repository
+ * Purpose: SQL data access for appointments: atomic slot booking, primary
+ *   detail reads, filtered/paginated lists, dashboard stats, status state-machine
+ *   transitions and queue selection/position queries.
+ * Rules: the only layer with SQL for appointments; uses `?` placeholders. Writes
+ *   and post-write reads use the primary; reporting queries use the read replica
+ *   via queryAllRead/queryOneRead. Never imports auth/components/actions/drivers.
+ * Used by: server/actions/booking.ts, server/actions/appointments.ts, CSV export
+ *   route, public ticket page and admin dashboard/queue/appointments pages,
+ *   plus notifications/dispatch.ts (types only).
+ */
 import {
   execute,
   queryAllRead,
@@ -10,6 +22,9 @@ import { ALLOWED_TRANSITIONS, STATUS_META, type AppointmentStatus } from "@/lib/
 import { addDays, clinicToday, utcNow } from "@/lib/dates";
 import { generateReference } from "@/lib/reference";
 
+// --- Errors and types ------------------------------------------------------
+
+/** Thrown when a doctor's slot is already booked (including cancelled slots). */
 export class SlotTakenError extends Error {
   constructor() {
     super("Nafasi hiyo imechukuliwa sasa hivi. Tafadhali chagua nyingine.");
@@ -17,6 +32,7 @@ export class SlotTakenError extends Error {
   }
 }
 
+/** Appointment joined with its doctor and department display fields (SQL row shape). */
 export type AppointmentDetail = {
   id: number;
   reference: string;
@@ -39,6 +55,7 @@ export type AppointmentDetail = {
   updated_at: string;
 };
 
+// Shared SELECT/JOIN used by every appointment read so the row shape stays identical.
 const DETAIL_SELECT = `
   SELECT a.id, a.reference, a.patient_name, a.patient_phone, a.reason,
          a.doctor_id, d.name AS doctor_name, d.title AS doctor_title, d.specialty, d.room,
@@ -50,6 +67,7 @@ const DETAIL_SELECT = `
   JOIN departments dep ON dep.id = d.department_id
 `;
 
+/** Validated booking payload passed from the booking action into createAppointment. */
 export type CreateAppointmentInput = {
   doctorId: number;
   date: string;
@@ -59,10 +77,23 @@ export type CreateAppointmentInput = {
   reason: string;
 };
 
+/** Result of a successful booking: new id, patient-facing reference and queue number. */
 export type CreateAppointmentResult = { id: number; reference: string; queueNumber: number };
+
+// --- Booking ---------------------------------------------------------------
 
 // Books a slot atomically: queue number, slot uniqueness and reference
 // generation all happen inside one write transaction.
+/**
+ * Books an appointment atomically inside one write transaction:
+ * 1. checks the doctor exists and is active,
+ * 2. rejects an already-taken slot (UNIQUE(doctor_id, slot_key) also guards
+ *    cancelled rows),
+ * 3. assigns the next per-day clinic queue number,
+ * 4. retries reference generation up to 5 times on a rare unique collision.
+ * Throws SlotTakenError on slot conflicts, or a plain Error for invalid doctor
+ * or exhausted reference attempts.
+ */
 export async function createAppointment(
   input: CreateAppointmentInput,
 ): Promise<CreateAppointmentResult> {
@@ -82,6 +113,7 @@ export async function createAppointment(
     );
     if (existing) throw new SlotTakenError();
 
+    // Queue numbers are sequential per day across the whole clinic (not per doctor).
     const queueRow = await tx.get<{ max: number }>(
       "SELECT COALESCE(MAX(queue_number), 0) AS max FROM appointments WHERE queue_date = ?",
       [input.date],
@@ -111,6 +143,7 @@ export async function createAppointment(
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         if (message.includes("appointments.reference")) continue; // rare collision: try a new code
+        // Both engines report slot/doctor-slot unique conflicts with this prefix.
         if (message.includes("UNIQUE constraint failed")) throw new SlotTakenError();
         throw error;
       }
@@ -119,8 +152,14 @@ export async function createAppointment(
   });
 }
 
+// --- Primary detail reads --------------------------------------------------
+
 // Primary reads: used right after a write (ticket page, notifications, admin
 // actions) so a read replica's replication lag can never hide a fresh row.
+/**
+ * Looks up an appointment by its reference (trimmed and upper-cased), reading
+ * from the primary so a just-booked ticket is immediately visible.
+ */
 export async function getAppointmentByReference(
   reference: string,
 ): Promise<AppointmentDetail | undefined> {
@@ -129,10 +168,14 @@ export async function getAppointmentByReference(
   ]);
 }
 
+/** Looks up an appointment by id from the primary (fresh row after writes). */
 export async function getAppointmentById(id: number): Promise<AppointmentDetail | undefined> {
   return queryOne<AppointmentDetail>(`${DETAIL_SELECT} WHERE a.id = ?`, [id]);
 }
 
+// --- Filters and reporting lists -------------------------------------------
+
+/** Filter options shared by the appointment list, pagination count and CSV export. */
 export type AppointmentChuja = {
   date?: string;
   status?: AppointmentStatus;
@@ -144,6 +187,10 @@ export type AppointmentChuja = {
 
 // Shared WHERE builder so the list, pagination count and CSV export all
 // apply exactly the same filters.
+/**
+ * Builds the shared WHERE clause and bound params from the filter; free-text
+ * `query` matches patient name/phone/reference with LIKE on both engines.
+ */
 function buildFilter(filter: AppointmentChuja): { where: string; params: SqlParam[] } {
   const clauses: string[] = [];
   const params: SqlParam[] = [];
@@ -171,6 +218,10 @@ function buildFilter(filter: AppointmentChuja): { where: string; params: SqlPara
 
 // Reporting list (queue board, CSV export) — served by the read replica when
 // DATABASE_READ_URL is configured.
+/**
+ * Returns a filtered, ordered list of appointments (default limit 100, clamped
+ * 1..5000) from the read replica. Used for queue boards and CSV exports.
+ */
 export async function listAppointments(filter: AppointmentChuja = {}): Promise<AppointmentDetail[]> {
   const { where, params } = buildFilter(filter);
   const limit = Math.min(Math.max(filter.limit ?? 100, 1), 5000);
@@ -182,6 +233,7 @@ export async function listAppointments(filter: AppointmentChuja = {}): Promise<A
   );
 }
 
+/** One page of appointments plus pagination metadata for the admin table. */
 export type AppointmentPage = {
   items: AppointmentDetail[];
   total: number;
@@ -191,6 +243,10 @@ export type AppointmentPage = {
 };
 
 // Paginated appointment history for the admin table (newest first).
+/**
+ * Returns a page of appointments (pageSize clamped 1..100, page clamped to the
+ * valid range) with a filtered total count. Both queries hit the read replica.
+ */
 export async function listAppointmentsPage(
   filter: AppointmentChuja = {},
   page = 1,
@@ -215,6 +271,7 @@ export async function listAppointmentsPage(
   return { items, total, page: current, pageSize: size, pages };
 }
 
+/** Returns a day's appointments (optionally scoped to one doctor) for a queue board. */
 export async function getQueueForDate(
   date: string,
   doctorId?: number,
@@ -224,6 +281,11 @@ export async function getQueueForDate(
 
 // Times already reserved for a doctor on a given date (cancelled slots still
 // hold their UNIQUE constraint, so they count as taken).
+/**
+ * Returns the set of "HH:MM" times already reserved for a doctor on `date`.
+ * Cancelled rows still hold the UNIQUE slot, so they count as taken; the
+ * `slot_key` is "YYYY-MM-DDTHH:MM" and slice(11, 16) extracts the time.
+ */
 export async function getBookedTimes(doctorId: number, date: string): Promise<Set<string>> {
   const rows = await queryAllRead<{ slot_key: string }>(
     "SELECT slot_key FROM appointments WHERE doctor_id = ? AND queue_date = ?",
@@ -232,6 +294,9 @@ export async function getBookedTimes(doctorId: number, date: string): Promise<Se
   return new Set(rows.map((row) => row.slot_key.slice(11, 16)));
 }
 
+// --- Dashboard stats -------------------------------------------------------
+
+/** Counts of appointments for one day grouped by status. */
 export type DailyStats = {
   total: number;
   booked: number;
@@ -242,6 +307,11 @@ export type DailyStats = {
   no_show: number;
 };
 
+/**
+ * Aggregates one day's appointment counts per status (with optional doctor
+ * scope) on the read replica. COUNT/SUM results are coerced to numbers for
+ * Postgres bigint compatibility.
+ */
 export async function statsForDate(date: string, doctorId?: number): Promise<DailyStats> {
   const doctorClause = doctorId ? " AND doctor_id = ?" : "";
   const params: SqlParam[] = doctorId ? [date, doctorId] : [date];
@@ -267,6 +337,10 @@ export async function statsForDate(date: string, doctorId?: number): Promise<Dai
   };
 }
 
+/**
+ * Counts appointments per department since `days` ago (default 30), optionally
+ * scoped to one doctor; used by the admin dashboard breakdown.
+ */
 export async function departmentBreakdown(
   days = 30,
   doctorId?: number,
@@ -287,6 +361,10 @@ export async function departmentBreakdown(
   return rows.map((row) => ({ department: row.department, count: Number(row.count) }));
 }
 
+/**
+ * Counts upcoming booked/checked-in appointments after today through `days`
+ * ahead (default 7), optionally scoped to one doctor.
+ */
 export async function upcomingCount(days = 7, doctorId?: number): Promise<number> {
   const today = clinicToday();
   const until = addDays(today, days);
@@ -300,7 +378,16 @@ export async function upcomingCount(days = 7, doctorId?: number): Promise<number
   return Number(row?.count ?? 0);
 }
 
+// --- Status transitions and queue ------------------------------------------
+
 // Applies the status state machine from lib/constants on the server.
+/**
+ * Validates and applies a status transition using ALLOWED_TRANSITIONS. Returns
+ * `{ ok:false, error }` with a Swahili message when the appointment is missing
+ * or the transition is not allowed; updates `updated_at` on success. Not
+ * transactional: concurrent transitions may race, but the state machine guard
+ * runs against the row read at call time.
+ */
 export async function updateAppointmentStatus(
   id: number,
   next: AppointmentStatus,
@@ -322,6 +409,11 @@ export async function updateAppointmentStatus(
 }
 
 // Promotes the first checked-in patient (lowest queue number) to "in consultation".
+/**
+ * Finds the lowest queue_number checked-in appointment for `date` (optionally
+ * doctor-scoped), transitions it to "in_consultation" and returns the refreshed
+ * detail row, or undefined when nobody is waiting.
+ */
 export async function takeNextWaiting(
   date: string,
   doctorId?: number,
@@ -339,9 +431,14 @@ export async function takeNextWaiting(
   return getAppointmentById(Number(candidate.id));
 }
 
+/** 1-based position in the doctor's today queue and how many patients are ahead. */
 export type QueuePosition = { position: number; ahead: number };
 
 // How many patients are ahead of this appointment in its doctor's queue today.
+/**
+ * Computes queue position for today's booked/checked-in appointments; returns
+ * null for other dates or terminal statuses. Reads from the read replica.
+ */
 export async function queuePositionFor(
   appointment: AppointmentDetail,
 ): Promise<QueuePosition | null> {

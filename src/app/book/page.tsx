@@ -1,3 +1,12 @@
+/**
+ * Layer: Route (Server Component)
+ * Purpose: Public booking page — loads departments and doctors and renders the client
+ *          BookingWizard, preselecting the department passed via `?dept=<slug>`.
+ * Rules: Server component; `dynamic = "force-dynamic"`; public (no auth). Awaits `searchParams`
+ *        (async request API); reads through repositories only; no SQL or business logic beyond
+ *        presentation.
+ * Used by: URL `/book` (linked from the home page, header and department cards).
+ */
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { BookingWizard } from "@/components/booking/BookingWizard";
@@ -6,22 +15,31 @@ import { eyebrow } from "@/lib/ui";
 import { listIdarasWithCounts } from "@/server/repositories/departments";
 import { listDoctorsWithIdara } from "@/server/repositories/doctors";
 
+/** Always render on request: bookable options must reflect current active departments/doctors. */
 export const dynamic = "force-dynamic";
 
+/** Page title for the public booking flow. */
 export const metadata = { title: "Weka miadi" };
 
 type BookPageProps = {
   searchParams: Promise<{ dept?: string }>;
 };
 
+/**
+ * Public booking page: loads departments and doctors through repositories, resolves the
+ * `?dept=<slug>` query param to a preselected department id, and renders the client wizard.
+ */
 export default async function BookPage({ searchParams }: BookPageProps) {
+  // --- Search param + data loading ---
   const { dept } = await searchParams;
 
   const departments = await listIdarasWithCounts();
   const doctors = await listDoctorsWithIdara();
 
+  // Preselect the department clicked on the home page (`/book?dept=<slug>`); undefined if unknown.
   const initialIdaraId = departments.find((d) => d.slug === dept)?.id;
 
+  // --- Presentation ---
   return (
     <div className="flex min-h-screen flex-col">
       <SiteHeader />

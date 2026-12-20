@@ -1,3 +1,13 @@
+/**
+ * Layer: Route (Server Component)
+ * Purpose: Admin staff accounts management — lists accounts with role/status badges and renders
+ *          forms to create staff, edit profile/role/doctor link, reset passwords, revoke sessions
+ *          and activate/deactivate accounts.
+ * Rules: Server component; auth via requirePermission("users:manage"); `searchParams`
+ *        notice/error are display-only flash messages; reads through repositories, mutations via
+ *        server actions; the signed-in user and the primary manager cannot have their role changed.
+ * Used by: URL `/admin/users`.
+ */
 import Link from "next/link";
 import { SubmitButton } from "@/components/SubmitButton";
 import { PlusIcon } from "@/components/icons";
@@ -21,32 +31,43 @@ import {
 import { listAdminUsers } from "@/server/repositories/adminUsers";
 import { listDoctorsWithIdara } from "@/server/repositories/doctors";
 
+/** Page title for the staff accounts page. */
 export const metadata = { title: "Watumishi" };
 
+// Flash message query params set by the user server actions' redirects.
 type UsersPageProps = {
   searchParams: Promise<{ notice?: string; error?: string }>;
 };
 
+/** Maps a staff role to its badge colour classes (brand = manager, sky = reception, violet = doctor). */
 function roleBadge(role: Role): string {
   if (role === "manager") return "bg-brand-50 text-brand-700 ring-brand-600/20";
   if (role === "reception") return "bg-sky-50 text-sky-700 ring-sky-600/20";
   return "bg-violet-50 text-violet-700 ring-violet-600/20";
 }
 
+/**
+ * Staff accounts page: requires `users:manage`. Loads all admin users and doctors, derives the
+ * protected "primary manager" (lowest-id manager), and renders create/edit/reset/revoke forms.
+ */
 export default async function AdminUsersPage({ searchParams }: UsersPageProps) {
   const session = await requirePermission("users:manage");
+  // --- Data loading ---
   const { notice, error } = await searchParams;
 
   const users = await listAdminUsers();
   const doctors = await listDoctorsWithIdara(true);
 
+  // --- Derived values ---
   const activeCount = users.filter((user) => Number(user.is_active) === 1).length;
+  // The lowest-id manager is the protected primary manager (cannot be deactivated/re-roled here).
   const managerIds = users
     .filter((user) => user.role === "manager")
     .sort((a, b) => a.id - b.id)
     .map((user) => user.id);
   const primaryManagerId = managerIds[0] ?? null;
 
+  // --- Presentation ---
   return (
     <div>
       <div>
@@ -162,6 +183,7 @@ export default async function AdminUsersPage({ searchParams }: UsersPageProps) {
       {/* Accounts */}
       <div className="mt-6 space-y-3">
         {users.map((user) => {
+          // Per-row flags: the signed-in user and primary manager have role/activation locked.
           const isSelf = user.id === session.sub;
           const isPrimary = user.id === primaryManagerId;
           const active = Number(user.is_active) === 1;

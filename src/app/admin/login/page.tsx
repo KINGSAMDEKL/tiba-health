@@ -1,3 +1,11 @@
+/**
+ * Layer: Route (Server Component)
+ * Purpose: Staff login page — renders the login card and redirects already-authenticated staff
+ *          to the admin panel (or the forced password-change page).
+ * Rules: Server component; `dynamic = "force-dynamic"` for the per-request session check; public
+ *        route (no auth guard) — the login submission itself runs through LoginForm's server action.
+ * Used by: URL `/admin/login` (redirect target of unauthenticated admin routes).
+ */
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LoginForm } from "@/components/admin/LoginForm";
@@ -6,11 +14,18 @@ import { getSession } from "@/lib/auth";
 import { CLINIC } from "@/lib/constants";
 import { card } from "@/lib/ui";
 
+/** Always render on request: the redirect depends on the current session cookie. */
 export const dynamic = "force-dynamic";
 
+/** Page title for the staff login page. */
 export const metadata = { title: "Kuingia kwa watumishi" };
 
+/**
+ * Login page: requires no session; already signed-in staff are redirected straight to the panel,
+ * or to the forced password-change page when `mustChangePassword` is set.
+ */
 export default async function AdminLoginPage() {
+  // --- Session check ---
   const session = await getSession();
   if (session) redirect(session.mustChangePassword ? "/admin/change-password" : "/admin");
 

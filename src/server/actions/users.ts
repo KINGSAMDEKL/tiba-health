@@ -1,5 +1,19 @@
 "use server";
 
+/**
+ * Layer: Server action
+ * Purpose: Admin management of staff accounts — create, update role/doctor
+ * assignment, activate/deactivate, reset password to a one-time temporary
+ * password, and revoke sessions.
+ * Rules: server-only; every action re-authorises with
+ * requirePermission("users:manage"), re-validates FormData, enforces lockout
+ * guardrails (no self-demotion/self-deactivation, bootstrap/primary manager
+ * and last-active-manager protection), then revalidates, audits via
+ * auditSession, and redirects back to /admin/users (reset returns state
+ * instead, surfacing the temporary password exactly once).
+ * Used by: admin user management page (/admin/users).
+ */
+
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requirePermission } from "@/lib/auth";
@@ -19,8 +33,18 @@ import {
 import { auditSession } from "@/server/repositories/auditLogs";
 import { getDoctor } from "@/server/repositories/doctors";
 
+// --- Types ---
+
+/**
+ * useActionState state for the password-reset form. On success `error` is empty
+ * and `tempPassword`/`email` carry the one-time temporary password that must be
+ * shown to the admin exactly once (it is never stored in plaintext).
+ */
 export type ResetPasswordState = { error: string; tempPassword?: string; email?: string };
 
+// --- Helpers ---
+
+/** Redirects back to /admin/users, forwarding an optional notice or error message. */
 function backToUsers(params: { notice?: string; error?: string }): never {
   const query = new URLSearchParams();
   if (params.notice) query.set("notice", params.notice);
@@ -28,17 +52,20 @@ function backToUsers(params: { notice?: string; error?: string }): never {
   redirect(`/admin/users?${query.toString()}`);
 }
 
+/** Detects SQLite UNIQUE constraint failures so duplicate emails become a friendly error. */
 function isUniqueViolation(error: unknown): boolean {
   return error instanceof Error && error.message.includes("UNIQUE constraint failed");
 }
 
 // The bootstrap manager (lowest-id manager account) cannot be deactivated or
 // demoted, so a clinic can never be locked out of its own admin panel.
+/** Returns the id of the bootstrap manager (lowest-id manager), or null if none exists. */
 function primaryManagerId(users: AdminUserListRow[]): number | null {
   const managers = users.filter((user) => user.role === "manager").sort((a, b) => a.id - b.id);
   return managers[0]?.id ?? null;
 }
 
+/** Extracts and validates the staff account fields from the submitted form. */
 function parseUserForm(formData: FormData) {
   return validateAdminUser({
     email: formData.get("email"),
@@ -48,6 +75,14 @@ function parseUserForm(formData: FormData) {
   });
 }
 
+// --- User CRUD actions ---
+
+/**
+ * Creates a staff account. Requires "users:manage"; validates the profile form
+ * and password strength, checks the linked doctor exists for doctor-role
+ * accounts, maps duplicate emails to a friendly error, forces
+ * must_change_password on first login, audits "user.create", and redirects back.
+ */
 export async function createUserAction(formData: FormData): Promise<void> {
   const session = await requirePermission("users:manage");
 
@@ -92,6 +127,14 @@ export async function createUserAction(formData: FormData): Promise<void> {
   });
 }
 
+/**
+ * Updates a staff account's profile, role and doctor assignment. Requires
+ * "users:manage"; for doctor-role accounts checks the linked doctor exists;
+ * when the role/doctor changes it blocks self-changes, demoting the bootstrap
+ * manager, and removing the last active manager. A role change revokes the
+ * target's sessions (handled by updateAdminUser). Audits "user.update" and
+ * redirects back.
+ */
 export async function updateUserAction(formData: FormData): Promise<void> {
   const session = await requirePermission("users:manage");
 
@@ -110,6 +153,7 @@ export async function updateUserAction(formData: FormData): Promise<void> {
   const roleChanged =
     target.role !== parsed.value.role || target.doctor_id !== parsed.value.doctorId;
 
+  // Role/doctor changes are sensitive: apply lockout guardrails before saving.
   if (roleChanged) {
     if (target.id === session.sub) {
       backToUsers({ error: "Huwezi kubadilisha jukumu lako mwenyewe." });
@@ -152,6 +196,15 @@ export async function updateUserAction(formData: FormData): Promise<void> {
   });
 }
 
+// --- Account status & security actions ---
+
+/**
+ * Activates or deactivates a staff account. Requires "users:manage";
+ * deactivation is blocked for the caller's own account, the bootstrap manager,
+ * and when it would remove the last active manager. Revalidates
+ * /admin/users, audits "user.activate"/"user.deactivate", redirects back.
+ * Deactivation also revokes the target's sessions in the repository.
+ */
 export async function toggleUserActiveAction(formData: FormData): Promise<void> {
   const session = await requirePermission("users:manage");
 
@@ -161,6 +214,7 @@ export async function toggleUserActiveAction(formData: FormData): Promise<void> 
 
   const nextActive = Number(target.is_active) !== 1;
 
+  // Deactivation is guarded so the clinic always keeps an active manager.
   if (!nextActive) {
     if (target.id === session.sub) {
       backToUsers({ error: "Huwezi kujizima akaunti yako mwenyewe." });
@@ -190,6 +244,14 @@ export async function toggleUserActiveAction(formData: FormData): Promise<void> 
   });
 }
 
+/**
+ * Resets another user's password to a freshly generated temporary password.
+ * Requires "users:manage"; refuses to reset the caller's own password. The
+ * password is stored only as a hash; the plaintext temporary password is
+ * returned in the action state exactly once so the admin can share it, and the
+ * target is forced to change it at next login (repository behaviour). Audits
+ * "user.reset_password" and revalidates /admin/users. No redirect — returns state.
+ */
 export async function resetUserPasswordAction(
   _previous: ResetPasswordState,
   formData: FormData,
@@ -215,6 +277,11 @@ export async function resetUserPasswordAction(
   return { error: "", tempPassword, email: target.email };
 }
 
+/**
+ * Revokes all active sessions of another staff account by bumping its session
+ * version. Requires "users:manage"; refuses to revoke the caller's own session
+ * here. Revalidates /admin/users, audits "user.revoke_sessions", redirects back.
+ */
 export async function revokeUserSessionsAction(formData: FormData): Promise<void> {
   const session = await requirePermission("users:manage");
 

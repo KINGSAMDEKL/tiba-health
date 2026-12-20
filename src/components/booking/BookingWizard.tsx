@@ -1,5 +1,14 @@
 "use client";
 
+/**
+ * Layer: UI component (client)
+ * Purpose: Four-step public booking wizard (department → doctor → date/time → patient details)
+ * that loads live slot availability and submits the appointment.
+ * Rules: client component: no SQL/server-only imports; calls getAvailabilityAction and
+ * createBookingAction server actions only; all values are re-validated on the server.
+ * Used by: /book page.
+ */
+
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
@@ -8,6 +17,7 @@ import { dateChip } from "@/lib/dates";
 import { btnPrimary, btnSecondary, card, input, label as labelClass } from "@/lib/ui";
 import { createBookingAction, getAvailabilityAction } from "@/server/actions/booking";
 
+/** Department option passed from the /book page into the wizard. */
 export type WizardIdara = {
   id: number;
   name: string;
@@ -16,6 +26,7 @@ export type WizardIdara = {
   doctor_count: number;
 };
 
+/** Doctor option passed from the /book page into the wizard; grouped by department_id. */
 export type WizardDoctor = {
   id: number;
   name: string;
@@ -25,10 +36,21 @@ export type WizardDoctor = {
   department_id: number;
 };
 
+// Slot returned by getAvailabilityAction; unavailable slots are shown but disabled.
 type Slot = { time: string; available: boolean };
 
+// Wizard step labels (1–4) shown in the stepper.
 const STEPS = ["Idara", "Daktari", "Tarehe na muda", "Taarifa zako"] as const;
 
+/**
+ * Client-side booking state machine. Tracks the selected department/doctor/date/time and
+ * patient details, loads available slots when step 3 is reached (and after conflicts), and
+ * redirects to the appointment ticket page on success.
+ * @param departments Department choices loaded by the page.
+ * @param doctors Active doctors; filtered locally by the chosen department.
+ * @param dates Bookable ISO dates (YYYY-MM-DD) rendered as date chips.
+ * @param initialIdaraId Optional preselected department; when set the wizard opens on step 2.
+ */
 export function BookingWizard({
   departments,
   doctors,
@@ -42,6 +64,9 @@ export function BookingWizard({
 }) {
   const router = useRouter();
 
+  // --- Wizard state ---
+
+  // Preselected department skips step 1 and opens directly on the doctor step.
   const [step, setStep] = useState(initialIdaraId ? 2 : 1);
   const [departmentId, setIdaraId] = useState<number | null>(initialIdaraId ?? null);
   const [doctorId, setDoctorId] = useState<number | null>(null);
@@ -60,14 +85,19 @@ export function BookingWizard({
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
 
+  // --- Derived selections ---
+
   const selectedIdara = departments.find((d) => d.id === departmentId);
   const selectedDoctor = doctors.find((d) => d.id === doctorId);
   const departmentDoctors = doctors.filter((d) => d.department_id === departmentId);
+
+  // --- Availability loading ---
 
   // Load slot availability whenever the doctor or date changes on step 3.
   // Loading state is set by the event handlers that trigger a new request.
   useEffect(() => {
     if (step !== 3 || !doctorId || !date) return;
+    // Ignore stale responses if the inputs change or the component unmounts mid-request.
     let cancelled = false;
 
     getAvailabilityAction(doctorId, date)
@@ -93,6 +123,9 @@ export function BookingWizard({
     };
   }, [step, doctorId, date, refreshKey]);
 
+  // --- Handlers ---
+
+  // A step can advance only once its required selections have been made.
   function canContinue(): boolean {
     if (step === 1) return departmentId !== null;
     if (step === 2) return doctorId !== null;
@@ -100,6 +133,7 @@ export function BookingWizard({
     return true;
   }
 
+  // Submits the booking to the server action and navigates to the ticket on success.
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!doctorId || !date || !time || submitting) return;
@@ -116,18 +150,24 @@ export function BookingWizard({
         reason,
       });
       if (!result.ok) {
+        // Usually a slot conflict: show the error and request fresh availability for
+        // the next time the user returns to step 3 (refreshKey bump).
         setFormError(result.error);
         setSubmitting(false);
         setSlotsState("loading");
         setRefreshKey((key) => key + 1);
         return;
       }
+      // Success: go to the public ticket page for the new reference.
       router.push(`/appointments/${result.reference}`);
     } catch {
+      // Network/unexpected failure: re-enable the button and show a generic message.
       setFormError("Hitilafu imetokea. Tafadhali jaribu tena.");
       setSubmitting(false);
     }
   }
+
+  // --- Render ---
 
   return (
     <div className={card}>
@@ -135,6 +175,7 @@ export function BookingWizard({
       <ol className="grid grid-cols-4 border-b border-slate-100">
         {STEPS.map((title, index) => {
           const number = index + 1;
+          // Completed steps show a check mark; the current step is highlighted and marked aria-current.
           const isDone = number < step;
           const isCurrent = number === step;
           return (
@@ -188,6 +229,7 @@ export function BookingWizard({
                     key={department.id}
                     type="button"
                     onClick={() => {
+                      // Changing department invalidates downstream choices and cached slots.
                       setIdaraId(department.id);
                       setDoctorId(null);
                       setDate("");
@@ -233,6 +275,7 @@ export function BookingWizard({
                     key={doctor.id}
                     type="button"
                     onClick={() => {
+                      // Changing doctor invalidates the chosen date/time and cached slots.
                       setDoctorId(doctor.id);
                       setDate("");
                       setTime("");
@@ -292,6 +335,7 @@ export function BookingWizard({
                     key={item}
                     type="button"
                     onClick={() => {
+                      // Clear the old slots and enter loading state; the effect fetches the new day.
                       setDate(item);
                       setTime("");
                       setTimes([]);
@@ -352,6 +396,7 @@ export function BookingWizard({
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
                   {times.map((slot) => {
                     const selected = time === slot.time;
+                    // Unavailable slots stay visible but disabled, with an explanatory tooltip.
                     return (
                       <button
                         key={slot.time}
@@ -482,6 +527,7 @@ export function BookingWizard({
               <button
                 type="button"
                 onClick={() => {
+                  // Return to step 3 and bump refreshKey so availability is re-fetched.
                   setFormError("");
                   setSlotsState("loading");
                   setRefreshKey((key) => key + 1);

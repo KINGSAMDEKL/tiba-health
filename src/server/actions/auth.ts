@@ -1,5 +1,17 @@
 "use server";
 
+/**
+ * Layer: Server action
+ * Purpose: Authentication flows — staff login, self-service/forced password
+ * change, and logout. Manages the session cookie and login rate limiting.
+ * Rules: server-only; login is unauthenticated and protected by per-account
+ * and per-IP rate limits plus constant-time password verification; password
+ * change uses getSession() (not requireAdmin, which would redirect the forced
+ * flow) and re-issues the session cookie after bumping session version; every
+ * outcome is audited via recordAudit/auditSession. Credentials are never logged.
+ * Used by: /admin/login, /admin/change-password, and the logout control.
+ */
+
 import { redirect } from "next/navigation";
 import {
   clearSessionCookie,
@@ -19,8 +31,14 @@ import {
 } from "@/server/repositories/adminUsers";
 import { auditSession, recordAudit } from "@/server/repositories/auditLogs";
 
+// --- Types ---
+
+/** useActionState state for the login form; `error` is a Swahili message shown to the user. */
 export type LoginState = { error: string };
+/** useActionState state for the change-password form; `error` is a Swahili message shown to the user. */
 export type ChangePasswordState = { error: string };
+
+// --- Rate-limit configuration ---
 
 // Brute-force protection: 5 attempts per 15 minutes for an IP+email pair, and
 // a looser cap per IP for password spraying across many emails.
@@ -28,9 +46,21 @@ const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_PER_ACCOUNT = 5;
 const LOGIN_MAX_PER_IP = 30;
 
+// Caps how often a signed-in account can attempt a password change.
 const PASSWORD_CHANGE_WINDOW_MS = 15 * 60 * 1000;
 const PASSWORD_CHANGE_MAX = 5;
 
+// --- Login ---
+
+/**
+ * Authenticates a staff member with email and password.
+ * Unauthenticated entry point. Enforces per-IP+email and per-IP rate limits,
+ * always runs scrypt (against a dummy hash for unknown emails) to avoid timing
+ * leaks, blocks inactive accounts, resets the account limit on success,
+ * updates last-login, audits "auth.login_failed" / "auth.login_blocked" /
+ * "auth.login", sets the session cookie, then redirects to
+ * /admin/change-password when must_change_password is set, otherwise /admin.
+ */
 export async function loginAction(_previous: LoginState, formData: FormData): Promise<LoginState> {
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const password = String(formData.get("password") ?? "");
@@ -43,6 +73,7 @@ export async function loginAction(_previous: LoginState, formData: FormData): Pr
   const accountKey = `login:${ip}:${email}`;
   const ipKey = `login:ip:${ip}`;
   const accountLimit = checkRateLimit(accountKey, LOGIN_MAX_PER_ACCOUNT, LOGIN_WINDOW_MS);
+  // Only consult the broader per-IP bucket when the account bucket still has room.
   const ipLimit = accountLimit.allowed
     ? checkRateLimit(ipKey, LOGIN_MAX_PER_IP, LOGIN_WINDOW_MS)
     : accountLimit;
@@ -67,6 +98,7 @@ export async function loginAction(_previous: LoginState, formData: FormData): Pr
   }
 
   if (Number(user.is_active) !== 1) {
+    // Disabled accounts are rejected even when the password was correct.
     await recordAudit({
       actorId: user.id,
       actorEmail: user.email,
@@ -98,12 +130,24 @@ export async function loginAction(_previous: LoginState, formData: FormData): Pr
       sessionVersion: Number(user.session_version),
     }),
   );
+  // Force the password-change screen for accounts flagged with must_change_password.
   redirect(Number(user.must_change_password) === 1 ? "/admin/change-password" : "/admin");
 }
+
+// --- Password change ---
 
 // Self-service password change (also the forced flow after an admin reset).
 // Works with getSession() rather than requireAdmin() because the latter
 // redirects here while must_change_password is set.
+/**
+ * Self-service password change (also the forced flow after an admin reset).
+ * Uses getSession() rather than requireAdmin() because the latter redirects
+ * here while must_change_password is set. Rate-limited per account, verifies
+ * the current password, validates the new one (strength, differs from current,
+ * matches confirmation), updates it, and re-issues the session cookie with the
+ * bumped session version so this browser stays signed in while other sessions
+ * are signed out. Audits "auth.change_password" then redirects to /admin.
+ */
 export async function changePasswordAction(
   _previous: ChangePasswordState,
   formData: FormData,
@@ -161,6 +205,12 @@ export async function changePasswordAction(
   redirect("/admin");
 }
 
+// --- Logout ---
+
+/**
+ * Clears the session cookie, audits "auth.logout" when a session existed,
+ * and redirects to /admin/login.
+ */
 export async function logoutAction(): Promise<void> {
   const session = await getSession();
   await clearSessionCookie();

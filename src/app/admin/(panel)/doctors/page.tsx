@@ -1,3 +1,12 @@
+/**
+ * Layer: Route (Server Component)
+ * Purpose: Admin doctors management — lists doctors with department/status badges and renders
+ *          create, edit, activate/deactivate, delete and weekly schedule forms.
+ * Rules: Server component; auth via requirePermission("staff:manage"); `searchParams`
+ *        notice/error are display-only flash messages; reads through repositories, mutations via
+ *        server actions; no SQL or business logic beyond presentation.
+ * Used by: URL `/admin/doctors`.
+ */
 import { SubmitButton } from "@/components/SubmitButton";
 import { PlusIcon } from "@/components/icons";
 import { requirePermission } from "@/lib/auth";
@@ -21,23 +30,35 @@ import { listIdarasWithCounts } from "@/server/repositories/departments";
 import { listDoctorsWithIdara } from "@/server/repositories/doctors";
 import { listSchedulesGrouped } from "@/server/repositories/schedules";
 
+/** Page title for the doctors management page. */
 export const metadata = { title: "Madaktari" };
+
+// Flash message query params set by the doctor server actions' redirects.
 
 type DoctorsPageProps = {
   searchParams: Promise<{ notice?: string; error?: string }>;
 };
 
+/**
+ * Doctors management page: requires `staff:manage`. Lists all doctors (including inactive ones)
+ * with their weekly slot schedules and renders forms wired to the doctor server actions.
+ */
 export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProps) {
   await requirePermission("staff:manage");
+  // --- Data loading ---
   const { notice, error } = await searchParams;
 
   const doctors = await listDoctorsWithIdara(true);
+  // Only active departments can be assigned to a doctor in the dropdowns.
   const departments = (await listIdarasWithCounts(true)).filter(
     (department) => department.is_active,
   );
+  // Weekly schedules keyed by doctor id → weekday → slot list, for the timetable checkboxes.
   const schedules = await listSchedulesGrouped();
+  // Derived summary count for the header.
   const activeCount = doctors.filter((doctor) => doctor.is_active).length;
 
+  // --- Presentation ---
   return (
     <div>
       <div>
@@ -302,6 +323,7 @@ export default async function AdminDoctorsPage({ searchParams }: DoctorsPageProp
                     </thead>
                     <tbody>
                       {WEEKDAYS.map((day) => {
+                        // Slots already assigned to this doctor on this weekday.
                         const daySlots = schedules.get(doctor.id)?.get(day.value) ?? [];
                         return (
                           <tr key={day.value} className="bg-slate-50/70">

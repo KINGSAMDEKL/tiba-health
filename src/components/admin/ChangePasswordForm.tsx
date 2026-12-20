@@ -1,12 +1,31 @@
 "use client";
 
+/**
+ * Layer: UI component (client)
+ * Purpose: Form for changing the signed-in staff member's password (current, new, confirm) and
+ * surfacing validation errors returned by changePasswordAction.
+ * Rules: client component: no SQL/server-only imports; uses useActionState with the
+ * changePasswordAction server action; password rules are enforced again on the server.
+ * Used by: /admin/change-password page (forced or voluntary password change).
+ */
+
 import { useActionState } from "react";
 import { SubmitButton } from "@/components/SubmitButton";
 import { btnPrimary, input, label } from "@/lib/ui";
 import { changePasswordAction, type ChangePasswordState } from "@/server/actions/auth";
 
+// --- Action state ---
+
+// No initial error message; the server action fills `error` on failure and redirects on success.
 const initialState: ChangePasswordState = { error: "" };
 
+// --- Component ---
+
+/**
+ * Password change form wired to changePasswordAction via useActionState.
+ * HTML constraints mirror the server checks (8–72 chars plus confirmation), and
+ * returned errors are rendered in an alert region.
+ */
 export function ChangePasswordForm() {
   const [state, formAction] = useActionState(changePasswordAction, initialState);
 
@@ -59,6 +78,7 @@ export function ChangePasswordForm() {
         />
       </div>
 
+      {/* Server-side validation error, e.g. wrong current password or mismatched confirmation. */}
       {state.error && (
         <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700" role="alert">
           {state.error}

@@ -1,3 +1,13 @@
+/**
+ * Layer: Route (Server Component)
+ * Purpose: Public home page — hero with a live queue preview, clinic stats strip, department
+ *          cards, "how it works" steps, doctor preview and the appointment tracking CTA. Loads
+ *          today's queue/stats plus department and doctor lists through repositories.
+ * Rules: Server component; `dynamic = "force-dynamic"` so the live queue preview is never cached.
+ *        Public (no auth). Reads through repositories only; no SQL or business logic beyond
+ *        presentation; patient names in the public preview are shortened.
+ * Used by: URL `/` (public landing page).
+ */
 import Link from "next/link";
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
@@ -20,8 +30,10 @@ import { getQueueForDate, statsForDate } from "@/server/repositories/appointment
 import { listIdarasWithCounts } from "@/server/repositories/departments";
 import { listDoctorsWithIdara } from "@/server/repositories/doctors";
 
+/** Always render on request so the public live-queue preview stays current. */
 export const dynamic = "force-dynamic";
 
+// Rotating badge colour classes for department cards.
 const DEPT_COLORS = [
   "bg-emerald-100 text-emerald-700",
   "bg-sky-100 text-sky-700",
@@ -30,7 +42,10 @@ const DEPT_COLORS = [
   "bg-rose-100 text-rose-700",
 ];
 
-// The live-queue preview is public, so show "First L." instead of the full name.
+/**
+ * Shortens a patient name for the public live-queue preview ("First L.") because the queue
+ * preview is public; keeps the full name off the landing page.
+ */
 function publicName(fullName: string): string {
   const parts = fullName.trim().split(/\s+/);
   const first = parts[0] ?? "";
@@ -38,7 +53,12 @@ function publicName(fullName: string): string {
   return last ? `${first} ${last[0].toUpperCase()}.` : first;
 }
 
+/**
+ * Home page: loads today's queue, stats, departments and doctors through repositories, derives
+ * the featured patient and waiting count for the live preview, and renders the public landing.
+ */
 export default async function HomePage() {
+  // --- Data loading ---
   const today = clinicToday();
   const departments = await listIdarasWithCounts();
   const doctors = await listDoctorsWithIdara();
@@ -47,12 +67,15 @@ export default async function HomePage() {
     (ACTIVE_STATUSES as string[]).includes(a.status),
   );
 
+  // --- Derived live-queue values ---
+  // Prefer an in-consultation patient, then a checked-in one, falling back to the first active.
   const featured =
     todayQueue.find((a) => a.status === "in_consultation") ??
     todayQueue.find((a) => a.status === "checked_in") ??
     todayQueue[0];
   const waitingCount = todayQueue.filter((a) => a.status === "checked_in").length;
 
+  // --- Presentation ---
   return (
     <div className="flex min-h-screen flex-col">
       <SiteHeader />

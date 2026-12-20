@@ -1,3 +1,13 @@
+/**
+ * Layer: Route (Server Component)
+ * Purpose: Live admin queue board for today — groups appointments into in-consultation, waiting,
+ *          expected and finished/missed, with call-next and per-patient status actions; the page
+ *          auto-refreshes every 15 seconds.
+ * Rules: Server component; auth via requirePermission("queue:manage"); doctor logins are locked
+ *        to their own queue via scopeDoctorId, other roles may filter by `?doctorId=`; awaits
+ *        `searchParams`; reads through repositories, mutations via server actions.
+ * Used by: URL `/admin/queue`.
+ */
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { StatusPill } from "@/components/StatusPill";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -9,15 +19,25 @@ import { callNextAction, updateStatusAction } from "@/server/actions/appointment
 import { getQueueForDate } from "@/server/repositories/appointments";
 import { listDoctorsWithIdara } from "@/server/repositories/doctors";
 
+/** Page title for the live queue page. */
 export const metadata = { title: "Foleni" };
+
+// Optional `?doctorId=` filter used by non-doctor roles.
 
 type QueuePageProps = {
   searchParams: Promise<{ doctorId?: string }>;
 };
 
+/**
+ * Live queue page: requires `queue:manage`. Doctor logins are forced to their own queue; other
+ * roles may pick a doctor via `?doctorId=` (invalid ids are ignored). Renders the call-next
+ * action and the day's appointments grouped by status.
+ */
 export default async function AdminQueuePage({ searchParams }: QueuePageProps) {
   const session = await requirePermission("queue:manage");
+  // --- Filter parsing ---
   const { doctorId: doctorParam } = await searchParams;
+  // Accept only an integer doctor id from the query string; anything else is ignored.
   const parsedDoctorId = doctorParam ? Number(doctorParam) : undefined;
   const requestedDoctorId =
     parsedDoctorId && Number.isInteger(parsedDoctorId) ? parsedDoctorId : undefined;
@@ -25,10 +45,12 @@ export default async function AdminQueuePage({ searchParams }: QueuePageProps) {
   const scope = scopeDoctorId(session);
   const doctorId = scope ?? requestedDoctorId;
 
+  // --- Data loading ---
   const today = clinicToday();
   const doctors = await listDoctorsWithIdara();
   const queue = await getQueueForDate(today, doctorId);
 
+  // --- Derived status groups ---
   const nowServing = queue.filter((a) => a.status === "in_consultation");
   const waiting = queue.filter((a) => a.status === "checked_in");
   const expected = queue.filter((a) => a.status === "booked");
@@ -36,6 +58,7 @@ export default async function AdminQueuePage({ searchParams }: QueuePageProps) {
   const missed = queue.filter((a) => a.status === "no_show" || a.status === "cancelled");
   const activeDoctor = doctors.find((d) => d.id === doctorId);
 
+  // --- Presentation ---
   return (
     <div>
       <AutoRefresh />

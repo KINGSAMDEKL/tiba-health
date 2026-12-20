@@ -100,6 +100,8 @@ src/
   types/        ambient typing for node:sqlite
 ```
 
+**Layer rules are machine-enforced:** `eslint.config.mjs` declares `no-restricted-imports` per layer (components can't import repositories/db/server-only libs; `lib/` can't import server layers except the documented `lib/auth.ts` → `adminUsers` session lookup; actions can't import db drivers; only `server/db/**` imports `node:sqlite`/`pg`; routes can't import drivers), so `npm run lint` fails on a violation. **Canonical rules live in [STRUCTURE.md](STRUCTURE.md) §0–§3** (including the comment contract and the doc propagation table); every `src/**` file starts with a `Layer / Purpose / Rules / Used by` header, exports have JSDoc, and long files use `// --- Section ---` dividers.
+
 Note: Swahili naming was deliberately introduced in the data layer for some functions (`Idara`, `getHai`, `listIdarasWithCounts`, `validateIdara`) — `Idara` = department, `Hai` = active. That's just naming; the structure is unchanged.
 
 ---
@@ -224,8 +226,9 @@ Stored format is `<salt hex>:<derived key hex>` (see `lib/password.ts`). If you 
 1. **Classify:** data (DB/admin UI) vs configuration (`lib/constants.ts`, `lib/roles.ts`, `.env`) vs copy (`page.tsx`) vs schema (`server/db/schema.ts`).
 2. **Change the smallest layer** — never put SQL in a component.
 3. **Respect invariants** — e.g. adding a slot time must be valid `HH:mm` and appear in `SLOT_TIMES` before schedules can use it; password changes need rehashing; schema changes touch **both** `SCHEMA_SQL` and `PG_SCHEMA_SQL` (plus `migrate.ts` for existing DBs).
-4. **Verify in the UI**, run `npx tsc --noEmit`, `npm run lint` and `npm run build`.
-5. **Push:** `git add -A; git commit -m "..."; git push` (remote already configured).
+4. **Verify in the UI**, then run the gate: `npx tsc --noEmit` → `npm run lint` (also checks layer boundaries) → `npm run build`.
+5. **Update comments + docs**: keep the `Layer / Purpose / Rules / Used by` header and export JSDoc truthful, then follow the propagation table in [STRUCTURE.md](STRUCTURE.md) §0 so README/TECH/PRODUCT/CHEATSHEET stay in sync.
+6. **Push:** `git add -A; git commit -m "..."; git push` (remote already configured).
 
 **Safe live demos:**
 - Add `"16:00"` to `SLOT_TIMES` → reload `/book` → new slot appears in the schedule matrix (config-only, instant).
@@ -433,6 +436,7 @@ Connection (`server/db/connection.ts`): lazy promise cached on `globalThis.__tib
 55. **How is the audit trail built?** Append-only `audit_logs` table; `recordAudit()` / `auditSession()` inserts actor (id/email/role), action, target, summary, JSON metadata and IP; wrapped in try/catch so auditing never breaks the business action. Actions are namespaced (`auth.*`, `user.*`, `appointment.*`, `queue.*`, `doctor.*`, `department.*`, `notification.*`); `/admin/audit` filters by prefix. Honest limit: not cryptographically tamper-evident — hash chaining/external shipping is the next step.
 56. **What are the limits of Vercel Hobby + Neon Free?** Vercel Hobby: personal **non-commercial** only; 1M function invocations, 4 CPU-hrs active CPU, 360 GB-hrs memory, 100 GB fast data transfer, 10 GB fast origin transfer per month; 4.5 MB body, 250 MB bundle; cron once/day; no overage (wait for 30-day reset); ephemeral disk + stateless instances → SQLite impossible, per-instance rate limits, no background worker. Neon Free: per project/month 100 CU-hours compute, 1 GB storage, 5 GB egress (10 branches, 100 projects, 20 GB account-wide); scale-to-zero after 5 min idle; compute suspends until next month when CU-hours/egress run out (data kept); ~6 h restore + 1 snapshot; no SLA. Both are plenty for a clinic-scale showcase; commercial clinic → Vercel Pro ($20/seat/mo) or Docker + VPS, backups via `pg_dump`/Neon Launch.
 57. **Production login says wrong email/password after first deploy?** The manager row was seeded from the env values at the first request; production never seeds `Tiba@2026`, and editing env vars afterwards doesn't update the existing row. Check exact `ADMIN_EMAIL`/`ADMIN_PASSWORD` in Vercel → Settings → Environment Variables; inspect `SELECT id,email,role,is_active,must_change_password FROM admin_users;` in Neon SQL Editor; reset with a locally generated scrypt hash (`salt:derived` = 16-byte hex salt + `scryptSync(pw, salt, 64)`), or wipe with `DROP SCHEMA public CASCADE; CREATE SCHEMA public;` + Redeploy + `/api/health`. Also remember the 5-failed-attempts/15-min in-memory login limiter.
+58. **How do you stop architecture rot as the app grows?** Canonical rules live on one page (STRUCTURE.md §0–§3): layer ownership, naming, comment contract and a propagation table for doc updates. Layer boundaries are encoded as ESLint `no-restricted-imports` per folder, so `npm run lint` fails on a violation. Every `src/**` file opens with `Layer / Purpose / Rules / Used by` and exports carry JSDoc; long files use `// --- Section ---` dividers. Change a rule → update STRUCTURE.md first, mirror it in `eslint.config.mjs`, then propagate to README/TECH/PRODUCT/CHEATSHEET.
 
 ### Behavioural framing
 Use **Situation → Action → Result → Lesson**, 60–90 s. Never be defensive about choices: "I considered X; chose Y because Z; here's the trade-off and how I'd migrate."
@@ -552,5 +556,7 @@ Use **Situation → Action → Result → Lesson**, 60–90 s. Never be defensiv
 | Public landing page | `src/app/page.tsx` |
 | Ticket page | `src/app/appointments/[reference]/page.tsx` |
 | Health endpoint | `src/app/api/health/route.ts` |
-| Config | `next.config.ts`, `.env` |
+| Config | `next.config.ts`, `eslint.config.mjs`, `.env` |
+| Canonical architecture rules + comment contract + doc-sync table | `STRUCTURE.md` §0–§3 |
+| Layer-boundary lint rules | `eslint.config.mjs` |
 | Container deploy | `Dockerfile` |

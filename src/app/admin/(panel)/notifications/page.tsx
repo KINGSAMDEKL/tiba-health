@@ -1,3 +1,12 @@
+/**
+ * Layer: Route (Server Component)
+ * Purpose: Admin notifications outbox — shows the SMS/WhatsApp gateway status, sent/pending
+ *          counts and the latest 150 notification records with retry and send-pending actions.
+ * Rules: Server component; auth via requirePermission("notifications:manage"); reads through
+ *        repositories and the dispatcher's gateway status; mutations via server actions; no SQL
+ *        or business logic beyond presentation.
+ * Used by: URL `/admin/notifications`.
+ */
 import { SubmitButton } from "@/components/SubmitButton";
 import { MessageIcon } from "@/components/icons";
 import { requirePermission } from "@/lib/auth";
@@ -14,16 +23,24 @@ import {
 import { gatewayStatus } from "@/server/notifications/dispatch";
 import { listNotifications } from "@/server/repositories/notifications";
 
+/** Page title for the notifications outbox page. */
 export const metadata = { title: "Ujumbe" };
 
+/**
+ * Notifications outbox page: requires `notifications:manage`. Shows the current gateway mode,
+ * derived sent/pending counts and the latest 150 notifications with retry / send-pending actions.
+ */
 export default async function AdminNotificationsPage() {
   await requirePermission("notifications:manage");
 
+  // --- Data loading ---
   const gateway = gatewayStatus();
   const notifications = await listNotifications(150);
+  // Derived counts for the header summary and the "send pending" button label.
   const pending = notifications.filter((n) => n.status !== "sent").length;
   const sent = notifications.filter((n) => n.status === "sent").length;
 
+  // --- Presentation ---
   return (
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4">

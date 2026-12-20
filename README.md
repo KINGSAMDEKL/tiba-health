@@ -181,6 +181,7 @@ Engineering highlights worth discussing in an interview:
 - **Live updates without websockets**: `router.refresh()` on an interval re-renders Server Components with fresh data.
 - **Notification outbox**: status changes insert a row in `notifications` first, then a dispatcher calls the provider; a gateway failure is recorded (`failed` + error) and can be retried from the admin panel without losing the event.
 - **Safe CSV export**: UTF-8 BOM for Excel, RFC 4180 quoting, and formula-injection protection (`=`, `+`, `-`, `@` cells are prefixed with `'`).
+- **Enforced architecture, traceable code**: `eslint.config.mjs` turns the layer rules of [STRUCTURE.md §2](STRUCTURE.md#2-layer-rules) into `no-restricted-imports` errors per folder, so `npm run lint` fails on a boundary violation. Every `src/**` file opens with a `Layer / Purpose / Rules / Used by` header, exported symbols carry JSDoc, and long files use section dividers (contract in [STRUCTURE.md §3](STRUCTURE.md#comment-contract-every-src-file)). Rules have one owner and a propagation checklist in [STRUCTURE.md §0](STRUCTURE.md#0-single-source-of-truth-read-first).
 
 More detail: [TECH.md](TECH.md) · [STRUCTURE.md](STRUCTURE.md) · [PRODUCT.md](PRODUCT.md)
 
@@ -457,8 +458,13 @@ Next ideas: MFA for managers, online payment for consultation fees, patient acco
 | -------- | -------- |
 | [PRODUCT.md](PRODUCT.md) | Problem, users, journeys, feature specs, business rules, roadmap |
 | [TECH.md](TECH.md) | Stack decisions, architecture, data model, security, concurrency, deploy |
-| [STRUCTURE.md](STRUCTURE.md) | Annotated folder tree, layer rules, walkthrough of adding a feature |
+| [STRUCTURE.md](STRUCTURE.md) | **Canonical rules:** §0 single source of truth + doc propagation, annotated folder tree, lint-enforced layer rules, comment contract, walkthrough of adding a feature |
 | [CHEATSHEET.md](CHEATSHEET.md) | One-page interview sheet: run/demo, flows, files to change live, Q&A, roadmap |
+
+> **Single source of truth:** architecture and coding rules are owned by `STRUCTURE.md` §0–§3
+> (and enforced by `eslint.config.mjs`); product behaviour and business rules are owned by
+> `PRODUCT.md`; design trade-offs by `TECH.md`. When a rule changes, update its owner first and
+> propagate per the table in [STRUCTURE.md §0](STRUCTURE.md#0-single-source-of-truth-read-first).
 
 ---
 

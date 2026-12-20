@@ -1,5 +1,17 @@
 "use server";
 
+/**
+ * Layer: Server action
+ * Purpose: Admin CRUD actions for doctors and management of each doctor's
+ * weekly schedule matrix.
+ * Rules: server-only; every action re-authorises with
+ * requirePermission("staff:manage"), re-validates FormData (validateDoctor /
+ * schedule checkboxes), verifies the selected department exists, then
+ * revalidates affected pages, records an auditSession entry, and redirects
+ * back to /admin/doctors with notice/error query params.
+ * Used by: admin doctor management forms (/admin/doctors).
+ */
+
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requirePermission } from "@/lib/auth";
@@ -21,6 +33,9 @@ import {
 } from "@/server/repositories/schedules";
 import { auditSession } from "@/server/repositories/auditLogs";
 
+// --- Helpers ---
+
+/** Redirects back to /admin/doctors, forwarding an optional notice or error message. */
 function backToDoctors(params: { notice?: string; error?: string }): never {
   const query = new URLSearchParams();
   if (params.notice) query.set("notice", params.notice);
@@ -28,6 +43,7 @@ function backToDoctors(params: { notice?: string; error?: string }): never {
   redirect(`/admin/doctors?${query.toString()}`);
 }
 
+/** Extracts and validates the doctor profile fields from the submitted form. */
 function parseForm(formData: FormData) {
   return validateDoctor({
     name: formData.get("name"),
@@ -40,6 +56,7 @@ function parseForm(formData: FormData) {
 
 // The schedule matrix posts `slots_<weekday>` checkboxes; a weekday with no
 // checked boxes means the doctor is off that day.
+/** Reads every weekday's checked slots into a normalized weekly schedule. */
 function parseScheduleForm(formData: FormData): WeekdaySchedule[] {
   const schedule: WeekdaySchedule[] = [];
   for (const weekday of WEEKDAY_VALUES) {
@@ -50,6 +67,13 @@ function parseScheduleForm(formData: FormData): WeekdaySchedule[] {
   return schedule;
 }
 
+// --- Doctor profile actions ---
+
+/**
+ * Creates a doctor and seeds a default weekly schedule. Requires
+ * "staff:manage"; validates the form and that the chosen department exists,
+ * revalidates admin/public pages, audits "doctor.create", and redirects back.
+ */
 export async function createDoctorAction(formData: FormData): Promise<void> {
   const session = await requirePermission("staff:manage");
   const parsed = parseForm(formData);
@@ -73,6 +97,11 @@ export async function createDoctorAction(formData: FormData): Promise<void> {
   backToDoctors({ notice: `${parsed.value.title} ${parsed.value.name} ameongezwa kwenye timu.` });
 }
 
+/**
+ * Updates a doctor's profile. Requires "staff:manage"; verifies the doctor and
+ * chosen department exist and validates the form, revalidates admin/public
+ * pages, audits "doctor.update", and redirects back.
+ */
 export async function updateDoctorAction(formData: FormData): Promise<void> {
   const session = await requirePermission("staff:manage");
   const id = Number(formData.get("id"));
@@ -97,7 +126,15 @@ export async function updateDoctorAction(formData: FormData): Promise<void> {
   backToDoctors({ notice: "Daktari amesasishwa." });
 }
 
+// --- Weekly schedule ---
+
 // Saves the per-doctor weekly schedule matrix (weekday x slot checkboxes).
+/**
+ * Saves the per-doctor weekly schedule matrix (weekday x slot checkboxes),
+ * replacing the previous schedule. Requires "staff:manage"; verifies the
+ * doctor exists, revalidates /admin/doctors and /book, audits
+ * "doctor.schedule", and redirects back.
+ */
 export async function updateDoctorScheduleAction(formData: FormData): Promise<void> {
   const session = await requirePermission("staff:manage");
   const id = Number(formData.get("id"));
@@ -118,6 +155,13 @@ export async function updateDoctorScheduleAction(formData: FormData): Promise<vo
   backToDoctors({ notice: `Ratiba ya wiki ya ${doctor.title} ${doctor.name} imehifadhiwa.` });
 }
 
+// --- Status & removal ---
+
+/**
+ * Flips a doctor's active flag. Requires "staff:manage"; verifies the doctor
+ * exists, revalidates public/admin pages, audits
+ * "doctor.activate"/"doctor.deactivate", and redirects back with a notice.
+ */
 export async function toggleDoctorAction(formData: FormData): Promise<void> {
   const session = await requirePermission("staff:manage");
   const id = Number(formData.get("id"));
@@ -140,6 +184,11 @@ export async function toggleDoctorAction(formData: FormData): Promise<void> {
   });
 }
 
+/**
+ * Deletes a doctor. Requires "staff:manage"; surfaces repository errors
+ * (e.g. referenced by appointments) as a friendly message, revalidates
+ * public/admin pages, audits "doctor.delete", and redirects back with a notice.
+ */
 export async function deleteDoctorAction(formData: FormData): Promise<void> {
   const session = await requirePermission("staff:manage");
   const id = Number(formData.get("id"));

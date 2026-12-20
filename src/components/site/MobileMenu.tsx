@@ -1,22 +1,42 @@
 "use client";
 
+/**
+ * Layer: UI component (client)
+ * Purpose: Small-screen navigation menu behind a toggle button; exposes the section anchor links
+ * and a compact appointment tracking form that the desktop header hides.
+ * Rules: client component: no SQL/server-only imports; local open/close state only, composing
+ * next/link and TrackForm.
+ * Used by: SiteHeader (hidden at md breakpoint and up).
+ */
+
 import Link from "next/link";
 import { useState } from "react";
 import { TrackForm } from "@/components/TrackForm";
 
+// --- Navigation links ---
+
+// Mirrors the desktop section links in SiteHeader (anchor links on the landing page).
 const LINKS = [
   { href: "/#departments", label: "Idara" },
   { href: "/#how-it-works", label: "Inavyofanya kazi" },
   { href: "/#doctors", label: "Madaktari wetu" },
 ];
 
+// --- Component ---
+
 // Small-screen navigation: the desktop header hides the section links and the
 // track form, so this menu exposes them behind a toggle.
+/**
+ * Mobile-only menu toggle. Renders an accessible disclosure button (aria-expanded /
+ * aria-controls) and, when open, a dropdown panel with navigation links and TrackForm.
+ * Selecting a link closes the menu.
+ */
 export function MobileMenu() {
   const [open, setOpen] = useState(false);
 
   return (
     <div className="md:hidden">
+      {/* Toggle: aria-expanded/aria-controls link this button to the dropdown for assistive tech. */}
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
@@ -52,6 +72,7 @@ export function MobileMenu() {
         )}
       </button>
 
+      {/* Dropdown panel anchored below the sticky header; choosing a link closes it. */}
       {open && (
         <div
           id="mobile-menu"

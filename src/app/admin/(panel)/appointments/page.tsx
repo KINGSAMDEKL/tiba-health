@@ -1,3 +1,12 @@
+/**
+ * Layer: Route (Server Component)
+ * Purpose: Admin appointments list — filterable (date, status, free-text query) and paginated
+ *          table with status transition actions and a CSV export link.
+ * Rules: Server component; auth via requireAdmin; doctor logins are scoped to their own
+ *        appointments via scopeDoctorId; awaits `searchParams` and falls back to safe defaults for
+ *        invalid filter/page values; reads through repositories, mutations via server actions.
+ * Used by: URL `/admin/appointments`.
+ */
 import Link from "next/link";
 import { StatusPill } from "@/components/StatusPill";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -23,17 +32,27 @@ import {
 import { listAppointmentsPage } from "@/server/repositories/appointments";
 import { updateStatusAction } from "@/server/actions/appointments";
 
+/** Page title for the admin appointments list. */
 export const metadata = { title: "Miadi" };
 
+// Rows per page for the appointments table.
 const PAGE_SIZE = 10;
 
 type AppointmentsPageProps = {
   searchParams: Promise<{ date?: string; status?: string; q?: string; page?: string }>;
 };
 
+/**
+ * Admin appointments page: requires any authenticated admin session. Filter rules: a missing
+ * `date` defaults to today, an empty `date` means all dates; invalid status falls back to all;
+ * `q` searches patient name, phone or reference; invalid page falls back to 1. Doctor logins
+ * only see their own appointments.
+ */
 export default async function AdminAppointmentsPage({ searchParams }: AppointmentsPageProps) {
   const session = await requireAdmin();
+  // Doctor logins are restricted to their own appointments.
   const scope = scopeDoctorId(session);
+  // --- Filter parsing ---
   const { date: dateParam, status: statusParam, q, page: pageParam } = await searchParams;
 
   // No `date` in the URL means "today"; an empty date field means "all dates".
@@ -43,6 +62,7 @@ export default async function AdminAppointmentsPage({ searchParams }: Appointmen
   const requestedPage = Number(pageParam);
   const pageNumber = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
 
+  // --- Data loading ---
   const result = await listAppointmentsPage(
     {
       date: date || undefined,
@@ -54,9 +74,10 @@ export default async function AdminAppointmentsPage({ searchParams }: Appointmen
     PAGE_SIZE,
   );
 
+  // Hint flag: true whenever any non-default filter (status, query or explicit date) is active.
   const filtered = Boolean(status || query || dateParam !== undefined);
 
-  // Keep filters when paging / exporting.
+  // --- Helpers (keep active filters when paging / exporting) ---
   function filterParams(): URLSearchParams {
     const params = new URLSearchParams();
     params.set("date", date);
@@ -73,6 +94,7 @@ export default async function AdminAppointmentsPage({ searchParams }: Appointmen
 
   const exportHref = `/api/admin/appointments/export?${filterParams().toString()}`;
 
+  // --- Presentation ---
   return (
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4">

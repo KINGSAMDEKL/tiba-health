@@ -55,6 +55,18 @@ Runtime dependencies: `next`, `react`, `react-dom`, and `pg` (Postgres driver; o
      data/tiba.db, WAL, FK on         primary pool + optional read pool
 ```
 
+### Rules ownership, lint enforcement and code comments
+
+The canonical layer rules live in [STRUCTURE.md §2](STRUCTURE.md#2-layer-rules) and are enforced
+mechanically by `eslint.config.mjs` (`no-restricted-imports` per layer: components cannot import
+repositories/db/server-only libs, `lib/` cannot import server layers except the documented
+`lib/auth.ts` session lookup, actions cannot import db drivers, routes cannot import drivers, only
+`src/server/db/**` may import `node:sqlite`/`pg`). Every `src/**` file also carries a traceability
+header (`Layer / Purpose / Rules / Used by`) and JSDoc on exports — the contract is in
+[STRUCTURE.md §3](STRUCTURE.md#comment-contract-every-src-file). When a rule changes, update the
+owner in STRUCTURE.md first, mirror it in `eslint.config.mjs`, then propagate using the table in
+[STRUCTURE.md §0](STRUCTURE.md#0-single-source-of-truth-read-first).
+
 ### Request lifecycle examples
 
 **Booking (mutation)**
@@ -338,7 +350,8 @@ mapped, same TEXT UTC timestamps so application code needs no second code path).
 ## 11. Verification done
 
 - `npx tsc --noEmit` — strict TypeScript passes.
-- `npm run lint` — ESLint (Next core-web-vitals + TypeScript) passes with zero warnings.
+- `npm run lint` — ESLint (Next core-web-vitals + TypeScript + layer-boundary `no-restricted-imports` rules from `eslint.config.mjs`) passes with zero warnings; a deliberate boundary-violating import fails lint.
+- Code documentation audit — every `src/**` file has a `Layer / Purpose / Rules / Used by` header, exported symbols are JSDoc-commented and long files carry section dividers (contract: STRUCTURE.md §3); comments are English, UI copy stays Kiswahili.
 - `npm run build` — production build succeeds, no warnings; `output: "standalone"` generated.
 - Route checks: `/`, `/book`, `/admin/login`, `/api/health` → 200; `/admin`, `/admin/queue` → 307
   to login when unauthenticated; unknown reference → 404; `/api/health` reports `dialect: "sqlite"`.

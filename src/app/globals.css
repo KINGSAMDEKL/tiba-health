@@ -1,5 +1,18 @@
+/*
+ * Layer: Route (global styles)
+ * Purpose: Global stylesheet for the whole app — loads Tailwind CSS, defines the canonical
+ *          `--brand-*` design tokens, maps them to Tailwind theme utilities, and provides base
+ *          element styles and the shared live-indicator animation.
+ * Rules: Rebrand the accent colour only by editing the `--brand-*` block in `:root` (components
+ *        consume `brand-*` utilities and never hardcode hex values); semantic colours stay on
+ *        Tailwind families; no component-specific styles belong here.
+ * Used by: src/app/layout.tsx (imported once for every route).
+ */
+
+/* --- Tailwind import --- */
 @import "tailwindcss";
 
+/* --- Design tokens (base colours + canonical brand palette; rebrand here) --- */
 :root {
   --background: #f8fafc;
   --foreground: #0f172a;
@@ -17,6 +30,7 @@
   --brand-900: #064e3b;
 }
 
+/* --- Tailwind theme mapping (exposes tokens as `bg-brand-*`, font utilities, etc.) --- */
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -34,6 +48,7 @@
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 }
 
+/* --- Base element styles --- */
 html {
   scroll-behavior: smooth;
 }
@@ -49,6 +64,7 @@ body {
   color: var(--brand-900);
 }
 
+/* --- Shared animations (live queue indicator) --- */
 @keyframes pulse-ring {
   0% {
     box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand-500) 45%, transparent);

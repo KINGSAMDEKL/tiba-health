@@ -1,3 +1,14 @@
+/**
+ * Layer: API route
+ * Purpose: Streams a CSV export of appointment history using the same
+ * filters as the admin appointments table (?date=, ?status=, ?q=).
+ * Rules: server-only and dynamic; requires an authenticated session with
+ * appointments:manage (401/403 otherwise); doctor logins only see their own
+ * rows; date format is validated; export is capped at 5000 rows, audited via
+ * auditSession ("appointment.export") and sent with no-store/nosniff headers.
+ * Used by: the export link on the admin appointments page.
+ */
+
 import { getSession, scopeDoctorId } from "@/lib/auth";
 import { STATUS_META, isAppointmentStatus } from "@/lib/constants";
 import { toCsv } from "@/lib/csv";
@@ -6,8 +17,12 @@ import { hasPermission } from "@/lib/roles";
 import { listAppointments } from "@/server/repositories/appointments";
 import { auditSession } from "@/server/repositories/auditLogs";
 
+// --- Route configuration & columns ---
+
+/** Always render per request: output depends on the session and live database rows. */
 export const dynamic = "force-dynamic";
 
+/** CSV column headers (Swahili), in the same order as each exported row. */
 const HEADERS = [
   "Kumbukumbu",
   "Foleni",
@@ -23,8 +38,15 @@ const HEADERS = [
   "Imeundwa",
 ];
 
-// CSV export of the appointment history, honouring the same filters as the
-// admin table (?date=, ?status=, ?q=). Doctors only export their own rows.
+// --- GET handler ---
+
+/**
+ * CSV export of the appointment history, honouring the same filters as the
+ * admin table (?date=, ?status=, ?q=). Requires a session with
+ * appointments:manage; doctors only export their own rows. Returns 400 on an
+ * invalid date, 200 with a no-store CSV attachment otherwise, and records an
+ * "appointment.export" audit entry including the filters and row count.
+ */
 export async function GET(request: Request) {
   const session = await getSession();
   if (!session) {
@@ -33,6 +55,7 @@ export async function GET(request: Request) {
       headers: { "Content-Type": "text/plain; charset=utf-8" },
     });
   }
+  // Security: export requires the same permission as the admin appointments table.
   if (!hasPermission(session.role, "appointments:manage")) {
     return new Response("Hakuna ruhusa.", {
       status: 403,
@@ -53,8 +76,10 @@ export async function GET(request: Request) {
       headers: { "Content-Type": "text/plain; charset=utf-8" },
     });
   }
+  // Unknown statuses are ignored rather than rejected.
   const status = statusParam && isAppointmentStatus(statusParam) ? statusParam : undefined;
 
+  // Hard cap keeps exports bounded; doctor logins are restricted to their own rows.
   const rows = await listAppointments({
     date: date || undefined,
     status,
@@ -82,6 +107,7 @@ export async function GET(request: Request) {
     ]),
   );
 
+  // Audit every export, including the filters used and the number of rows returned.
   await auditSession(session, {
     action: "appointment.export",
     targetType: "appointments",

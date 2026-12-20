@@ -1,10 +1,23 @@
 "use client";
 
+/**
+ * Layer: UI component (client)
+ * Purpose: Small reference lookup form that sends a patient straight to their appointment
+ * ticket page (/appointments/<REFERENCE>).
+ * Rules: client component: no SQL/server-only imports; client-side navigation only,
+ * no business logic.
+ * Used by: landing page, site header (compact variant) and mobile menu (compact variant).
+ */
+
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { SearchIcon } from "@/components/icons";
 
-// Lets a patient jump straight to their appointment using its reference.
+/**
+ * Appointment tracking form. Normalises the typed reference (trim + upper-case) and
+ * navigates to `/appointments/<reference>`; empty input is ignored.
+ * @param compact Use the smaller inline variant meant for the header and mobile menu.
+ */
 export function TrackForm({ compact = false }: { compact?: boolean }) {
   const router = useRouter();
   const [reference, setReference] = useState("");
@@ -13,6 +26,7 @@ export function TrackForm({ compact = false }: { compact?: boolean }) {
     <form
       onSubmit={(event) => {
         event.preventDefault();
+        // Normalise input to the canonical "TB-XXXXXX" reference format used in ticket URLs.
         const value = reference.trim().toUpperCase();
         if (value) router.push(`/appointments/${encodeURIComponent(value)}`);
       }}

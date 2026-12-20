@@ -1,7 +1,18 @@
+/**
+ * Layer: UI component (server)
+ * Purpose: Inline stroke icon set used across the public site and admin UI; each icon is a small
+ * SVG that inherits its colour via currentColor and is hidden from assistive technology.
+ * Rules: presentational only; no hooks, no client state, no server-only imports; safe to import
+ * from both server and client components; sizing is controlled by the caller's className.
+ * Used by: site header/footer, booking wizard, track form, mobile menu, admin shell/nav and forms.
+ */
+
 // Small inline icon set (stroke icons inherit currentColor).
 
+/** Shared props for every icon: sizing classes applied to the SVG element. */
 type IconProps = { className?: string };
 
+// Shared SVG presentation attributes: 24px grid, inherited stroke colour, rounded joins/caps.
 const base = {
   fill: "none",
   stroke: "currentColor",
@@ -11,6 +22,9 @@ const base = {
   viewBox: "0 0 24 24",
 };
 
+// --- Brand and general UI icons ---
+
+/** Clinic pulse/heartbeat mark used in brand and logo spots. */
 export function PulseIcon({ className }: IconProps) {
   return (
     <svg {...base} className={className} aria-hidden="true">
@@ -19,6 +33,7 @@ export function PulseIcon({ className }: IconProps) {
   );
 }
 
+/** Calendar outline for appointments and date contexts. */
 export function CalendarIcon({ className }: IconProps) {
   return (
     <svg {...base} className={className} aria-hidden="true">
@@ -28,6 +43,7 @@ export function CalendarIcon({ className }: IconProps) {
   );
 }
 
+/** Clock outline for time and slot labels. */
 export function ClockIcon({ className }: IconProps) {
   return (
     <svg {...base} className={className} aria-hidden="true">
@@ -37,6 +53,7 @@ export function ClockIcon({ className }: IconProps) {
   );
 }
 
+/** Two-person outline for staff and user management links. */
 export function UsersIcon({ className }: IconProps) {
   return (
     <svg {...base} className={className} aria-hidden="true">
@@ -47,6 +64,7 @@ export function UsersIcon({ className }: IconProps) {
   );
 }
 
+/** Building outline for departments. */
 export function BuildingIcon({ className }: IconProps) {
   return (
     <svg {...base} className={className} aria-hidden="true">
@@ -56,6 +74,7 @@ export function BuildingIcon({ className }: IconProps) {
   );
 }
 
+/** Activity line for the live queue and activity contexts. */
 export function ActivityIcon({ className }: IconProps) {
   return (
     <svg {...base} className={className} aria-hidden="true">
@@ -64,6 +83,7 @@ export function ActivityIcon({ className }: IconProps) {
   );
 }
 
+/** Right arrow for forward actions and links. */
 export function ArrowRightIcon({ className }: IconProps) {
   return (
     <svg {...base} className={className} aria-hidden="true">
@@ -72,6 +92,7 @@ export function ArrowRightIcon({ className }: IconProps) {
   );
 }
 
+/** Check mark for completed steps and selected options. */
 export function CheckIcon({ className }: IconProps) {
   return (
     <svg {...base} className={className} aria-hidden="true">
@@ -80,6 +101,7 @@ export function CheckIcon({ className }: IconProps) {
   );
 }
 
+/** Plus sign for create/add actions. */
 export function PlusIcon({ className }: IconProps) {
   return (
     <svg {...base} className={className} aria-hidden="true">
@@ -88,6 +110,9 @@ export function PlusIcon({ className }: IconProps) {
   );
 }
 
+// --- Search, booking and clinical icons ---
+
+/** Magnifier for search inputs and appointment tracking. */
 export function SearchIcon({ className }: IconProps) {
   return (
     <svg {...base} className={className} aria-hidden="true">
@@ -97,6 +122,7 @@ export function SearchIcon({ className }: IconProps) {
   );
 }
 
+/** Circular arrows for refresh/retry actions. */
 export function RefreshIcon({ className }: IconProps) {
   return (
     <svg {...base} className={className} aria-hidden="true">
@@ -106,6 +132,7 @@ export function RefreshIcon({ className }: IconProps) {
   );
 }
 
+/** Stethoscope for doctor-related navigation. */
 export function StethoscopeIcon({ className }: IconProps) {
   return (
     <svg {...base} className={className} aria-hidden="true">
@@ -116,6 +143,7 @@ export function StethoscopeIcon({ className }: IconProps) {
   );
 }
 
+/** Admission ticket for booking and appointment summaries. */
 export function TicketIcon({ className }: IconProps) {
   return (
     <svg {...base} className={className} aria-hidden="true">
@@ -125,6 +153,7 @@ export function TicketIcon({ className }: IconProps) {
   );
 }
 
+/** Location pin for clinic address blocks. */
 export function MapPinIcon({ className }: IconProps) {
   return (
     <svg {...base} className={className} aria-hidden="true">
@@ -134,6 +163,9 @@ export function MapPinIcon({ className }: IconProps) {
   );
 }
 
+// --- Admin and communication icons ---
+
+/** Door-and-arrow mark for sign-out actions. */
 export function LogoutIcon({ className }: IconProps) {
   return (
     <svg {...base} className={className} aria-hidden="true">
@@ -143,6 +175,7 @@ export function LogoutIcon({ className }: IconProps) {
   );
 }
 
+/** Speech bubble for notifications and messages. */
 export function MessageIcon({ className }: IconProps) {
   return (
     <svg {...base} className={className} aria-hidden="true">
@@ -152,6 +185,7 @@ export function MessageIcon({ className }: IconProps) {
   );
 }
 
+/** Four-tile grid for the dashboard overview link. */
 export function GridIcon({ className }: IconProps) {
   return (
     <svg {...base} className={className} aria-hidden="true">
@@ -163,6 +197,7 @@ export function GridIcon({ className }: IconProps) {
   );
 }
 
+/** Document outline for the audit trail link. */
 export function AuditIcon({ className }: IconProps) {
   return (
     <svg {...base} className={className} aria-hidden="true">

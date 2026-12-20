@@ -3,6 +3,32 @@
 An annotated map of the repository, the rules each layer follows, and a walkthrough of how to
 extend the app the same way it was built.
 
+## 0. Single source of truth (read first)
+
+**This page is the canonical home for architecture, layer rules, naming conventions, the comment
+contract and the documentation-sync checklist.** Other docs summarise these rules and link here;
+when a rule changes, change it on this page first, then apply the matching propagation row below
+so every document stays in sync.
+
+| If you change… | Update the owner first | Then propagate to |
+| -------------- | ---------------------- | ----------------- |
+| Layer boundaries / imports (`src/**` structure) | §2 Layer rules **and** the matching pattern in `eslint.config.mjs` | README (Engineering highlights), TECH §2, CHEATSHEET §3 + folder roles |
+| Naming, comment contract, code conventions | §3 Naming and conventions | AGENTS.md, CHEATSHEET §5.2 / change rules |
+| Database schema, migration, seed or DB engines | §4 Database lifecycle (`schema.ts`, `migrate.ts`, `seed.ts`) | README, TECH §3 data model + §12, CHEATSHEET §8 |
+| Statuses / transitions / slots / clinic profile / brand tokens | `src/lib/constants.ts` and `src/app/globals.css` (rules in §2.6–2.7) | README, TECH, PRODUCT, CHEATSHEET §5 |
+| Roles, permissions, auth, session rules | `src/lib/roles.ts`, `src/lib/auth.ts` + §2 | README, TECH §5, PRODUCT, CHEATSHEET §4D / §9 |
+| Env vars / deploy / platform limits | `.env.example`, README § Deploy | TECH §11–§12, CHEATSHEET Q22 / Q47 / Q56–57 |
+| Feature behaviour, journeys, business rules | **PRODUCT.md** (product source of truth) | README feature list, TECH flow notes, CHEATSHEET §4 |
+| Files added/renamed, route map | §1 Annotated tree + §6 lookup table | README project tree, TECH §2, CHEATSHEET §3 / §14 |
+
+> **Rule of thumb — rules in one place, stories in the others.** `STRUCTURE.md` owns *how the code
+> is organised*; `PRODUCT.md` owns *what the product does*; `TECH.md` owns *why the design decisions
+> were made*; `README.md` is the public showcase; `CHEATSHEET.md` is the compressed interview view.
+> Never fork a rule into two sources of truth — link to the owner instead.
+
+**Verification gate after any change:** `npx tsc --noEmit` → `npm run lint` (now also enforces the
+layer boundaries below) → `npm run build`.
+
 ## 1. Annotated tree
 
 ```
@@ -13,7 +39,8 @@ tiba/
 ├─ .dockerignore              # Keeps node_modules/.env/data out of the Docker build context
 ├─ Dockerfile                 # Multi-stage build → minimal standalone Node runtime
 ├─ next.config.ts             # output: "standalone", transpilePackages: ["pg"], Tailwind loader
-├─ eslint.config.mjs          # Next core-web-vitals + TypeScript rules
+├─ eslint.config.mjs          # Next core-web-vitals + TS rules + machine-enforced layer boundaries
+│                             #   (no-restricted-imports per layer — mirrors §2)
 ├─ tsconfig.json              # Strict TS, "@/*" → "./src/*"
 ├─ package.json               # Scripts: dev, build, start, lint, db:reset
 ├─ README.md                  # GitHub showcase + quick start + deploy
@@ -149,6 +176,14 @@ lib/ (auth, dates, roles, validation) is used by actions/repositories; it never 
    `brand-*` Tailwind utilities (components never hardcode hex values); semantic colours (status
    pills, success flashes, destructive actions) stay on Tailwind families like `emerald-*`,
    `rose-*`, `amber-*` so rebranding does not change meaning.
+8. **Layer boundaries are lint-enforced.** `eslint.config.mjs` encodes rules 1–5 as
+   `no-restricted-imports` errors per layer (`components/**`, `lib/**`, `server/db/**`,
+   `server/repositories/**`, `server/notifications/**`, `server/actions/**`, `app/**`), so
+   `npm run lint` fails on a violating import instead of relying on review. When a boundary changes
+   here, update the matching pattern there in the same change.
+9. **Every source file is traceable.** Each `src/**` file opens with a `Layer / Purpose / Rules /
+   Used by` header (after `"use client"` / `"use server"`, which always stay line 1), every exported
+   symbol has a JSDoc comment, and long files use section dividers — see the comment contract in §3.
 
 ### Dependency direction
 
@@ -177,6 +212,26 @@ There are no cycles: `app` is the only layer that knows about all the others.
 - **Doctor scoping**: any query that must be limited for the `doctor` role takes an optional
   `doctorId` produced by `scopeDoctorId(session)` (`undefined` for manager/reception, the doctor's
   id — or `-1` if unlinked — for doctors).
+
+### Comment contract (every `src/**` file)
+
+1. **File header** directly at the top (after `"use client";` / `"use server";`, which stay line 1):
+   ```
+   /**
+    * Layer: Route | UI component | Server action | Repository | Database | Core helper | Type shim
+    * Purpose: one or two sentences describing what this file is responsible for
+    * Rules: layer constraints (e.g. "client component: no SQL/server-only imports")
+    * Used by: main callers or flow
+    */
+   ```
+2. **Exports are documented**: every exported function, component, type and constant has a concise
+   JSDoc `/** … */` comment explaining purpose and side effects (permission checks, validation,
+   transactions, redirects, `revalidatePath`, audit action name, security rules).
+3. **Long files are navigable**: files over ~60 lines use `// --- Section name ---` dividers and
+   brief inline comments on non-obvious branches/security/business rules (never narrate trivial code).
+4. **Language**: comments in English; UI copy and user-facing messages stay Kiswahili.
+5. **Keep comments truthful**: when behaviour changes, update the comment in the same commit —
+   stale comments are treated as bugs.
 
 ## 4. Database lifecycle
 
@@ -255,3 +310,5 @@ No other layer needs to change — that is the benefit of the boundaries above.
 | Staff accounts, password resets, session revocation, audit | `src/server/actions/users.ts`, `src/app/admin/(panel)/users/page.tsx`, `src/server/repositories/auditLogs.ts`, `src/app/admin/(panel)/audit/page.tsx`, `src/app/admin/change-password/page.tsx` |
 | The database and engines | `src/server/db/connection.ts`, `sqlite.ts`, `postgres.ts`, `schema.ts`, `seed.ts`, `migrate.ts` |
 | Visual language | `src/lib/ui.ts` and any page under `src/app/` |
+| The rules themselves (canonical) | §0–§3 of this file, enforced by `eslint.config.mjs` |
+| Why a file has a given header comment | The `Layer / Purpose / Rules / Used by` block at the top of the file (contract in §3) |

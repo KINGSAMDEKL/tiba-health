@@ -1,3 +1,16 @@
+/**
+ * Layer: Notification dispatcher
+ * Purpose: Turns appointment status changes into outbox rows and delivers them
+ *   through WhatsApp Cloud API (Meta) or an SMS gateway (Beem Africa), exposing
+ *   gateway configuration status and batch retry for pending messages.
+ * Rules: server-only; contains no SQL (delegates persistence to
+ *   repositories/notifications). Delivery is best-effort after the appointment
+ *   change commits: failures are logged and never roll it back. Missing gateway
+ *   credentials leave rows "queued" for later; outbound HTTP calls time out at
+ *   8 s. Never imports auth/components/actions.
+ * Used by: server/actions/booking.ts, server/actions/appointments.ts,
+ *   server/actions/notifications.ts and app/admin/(panel)/notifications/page.tsx.
+ */
 // Notification dispatcher: turns appointment status changes into outbox rows
 // and delivers them through WhatsApp Cloud API (Meta) or an SMS gateway
 // (Beem Africa). Credentials come from .env; with no credentials the message
@@ -17,15 +30,23 @@ import {
   setNotificationResult,
 } from "@/server/repositories/notifications";
 
+/** Result of one provider send attempt; retryable=true means "keep queued". */
 type SendResult =
   | { ok: true; providerRef: string }
   | { ok: false; retryable: boolean; error: string };
 
+// --- Channel configuration -------------------------------------------------
+
 // Which provider the dispenser should use ("whatsapp" unless NOTIFY_CHANNEL=sms).
+/**
+ * Returns the configured outbound channel: "sms" when NOTIFY_CHANNEL=sms,
+ * otherwise "whatsapp" (default).
+ */
 export function configuredChannel(): NotificationChannel {
   return process.env.NOTIFY_CHANNEL === "sms" ? "sms" : "whatsapp";
 }
 
+/** Gateway summary shown in the admin UI: channel, credential state and label. */
 export type GatewayStatus = {
   channel: NotificationChannel;
   configured: boolean;
@@ -34,6 +55,10 @@ export type GatewayStatus = {
 
 // Shown on the admin notifications page so staff know whether messages will
 // actually leave the building or stay queued in demo mode.
+/**
+ * Reports whether the active channel has all required env credentials and a
+ * Swahili status label; does not call the provider.
+ */
 export function gatewayStatus(): GatewayStatus {
   const channel = configuredChannel();
   if (channel === "whatsapp") {
@@ -60,6 +85,14 @@ export function gatewayStatus(): GatewayStatus {
   };
 }
 
+// --- Providers -------------------------------------------------------------
+
+/**
+ * Sends one WhatsApp text message via the Meta Cloud API (version from
+ * WHATSAPP_API_VERSION, default v21.0, 8 s timeout). Missing credentials return
+ * retryable=true so the row stays queued; HTTP/API/network failures return
+ * retryable=false. Phone is normalised with toInternationalDigits().
+ */
 async function sendWhatsApp(recipient: string, message: string): Promise<SendResult> {
   const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
@@ -112,6 +145,11 @@ async function sendWhatsApp(recipient: string, message: string): Promise<SendRes
   }
 }
 
+/**
+ * Sends one SMS via Beem Africa (Basic auth, 8 s timeout). Missing credentials
+ * return retryable=true so the row stays queued; HTTP/API/network failures
+ * return retryable=false.
+ */
 async function sendSms(recipient: string, message: string): Promise<SendResult> {
   const apiKey = process.env.SMS_API_KEY;
   const secretKey = process.env.SMS_SECRET_KEY;
@@ -161,6 +199,9 @@ async function sendSms(recipient: string, message: string): Promise<SendResult> 
   }
 }
 
+// --- Delivery --------------------------------------------------------------
+
+/** Outcome of dispatching one outbox row: resulting status and optional error. */
 export type DispatchOutcome = {
   id: number;
   status: "sent" | "failed" | "queued";
@@ -170,6 +211,11 @@ export type DispatchOutcome = {
 // Attempts to deliver one outbox row and records the result. A missing
 // gateway leaves the row "queued" (retryable later); a provider error marks
 // it "failed" with the reason stored for the admin to see.
+/**
+ * Attempts delivery of one notification row and persists the outcome:
+ * already-sent rows are a no-op, missing gateways keep the row "queued",
+ * provider errors mark it "failed". A missing row returns a failed outcome.
+ */
 export async function dispatchNotification(id: number): Promise<DispatchOutcome> {
   const notification = await getNotification(id);
   if (!notification) return { id, status: "failed", error: "Ujumbe haupatikani." };
@@ -194,9 +240,16 @@ export async function dispatchNotification(id: number): Promise<DispatchOutcome>
   return { id, status: "failed", error: result.error };
 }
 
+// --- Appointment hook and batch retry --------------------------------------
+
 // Called after an appointment is booked or changes status. Everything runs
 // best-effort: the appointment change has already been committed, so a
 // notification problem is logged and never rolls it back.
+/**
+ * Builds the status message, inserts an outbox row on the configured channel
+ * and immediately tries to dispatch it. Entirely best-effort: any error is
+ * logged with "[tiba]" and swallowed so committed appointment writes stand.
+ */
 export async function notifyAppointment(
   appointment: AppointmentDetail,
   status: AppointmentStatus,
@@ -226,6 +279,11 @@ export async function notifyAppointment(
 }
 
 // "Send pending" in the admin panel: retries every queued/failed message.
+/**
+ * Dispatches every pending (queued or failed) outbox row sequentially and
+ * returns counts of the resulting statuses; limited to the repository default
+ * batch size (up to 100).
+ */
 export async function sendPendingNotifications(): Promise<{
   sent: number;
   queued: number;

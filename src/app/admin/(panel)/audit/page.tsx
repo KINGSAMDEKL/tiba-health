@@ -1,11 +1,22 @@
+/**
+ * Layer: Route (Server Component)
+ * Purpose: Admin audit log viewer — lists the latest audit records (limit 200), optionally
+ *          filtered by action category prefix.
+ * Rules: Server component; auth via requirePermission("audit:read"); awaits `searchParams` and
+ *        validates `?action=` against known category prefixes before use; reads through
+ *        repositories only; log rows are read-only.
+ * Used by: URL `/admin/audit`.
+ */
 import { AuditIcon } from "@/components/icons";
 import { requirePermission } from "@/lib/auth";
 import { formatClinicTimestamp } from "@/lib/dates";
 import { card } from "@/lib/ui";
 import { listAuditLogs } from "@/server/repositories/auditLogs";
 
+/** Page title for the audit log viewer. */
 export const metadata = { title: "Kumbukumbu za ukaguzi" };
 
+// Category filter options; the values are action-name prefixes matched by listAuditLogs.
 const CATEGORIES = [
   { value: "", label: "Zote" },
   { value: "auth.", label: "Kuingia / neno la siri" },
@@ -21,18 +32,26 @@ type AuditPageProps = {
   searchParams: Promise<{ action?: string }>;
 };
 
+/**
+ * Audit log page: requires `audit:read`. Unknown `action` query values are ignored (fall back to
+ * all categories); loads up to 200 matching records and renders them in a read-only table.
+ */
 export default async function AdminAuditPage({ searchParams }: AuditPageProps) {
   await requirePermission("audit:read");
+  // --- Filter parsing ---
   const { action } = await searchParams;
 
+  // Validate the requested prefix against known categories; fall back to "all".
   const activeCategory = CATEGORIES.some((category) => category.value === action)
     ? (action ?? "")
     : "";
+  // --- Data loading ---
   const logs = await listAuditLogs({
     actionPrefix: activeCategory || undefined,
     limit: 200,
   });
 
+  // --- Presentation ---
   return (
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4">
